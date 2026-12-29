@@ -125,4 +125,26 @@ show count"#;
         );
         assert!(run(&source).unwrap_err().contains("limit"));
     }
+
+    #[test]
+    fn dictionary_mutation_failure_leaves_previous_values_unchanged() {
+        let source = r#"set prices to an empty dictionary of number
+set key "tea" of prices to 120
+try
+set key "tea" of prices to 1 / 0
+otherwise
+show "replace_failed"
+end try
+try
+remove key "missing" from prices
+otherwise
+show "remove_failed"
+end try
+set amount to value of key "tea" in prices
+show amount"#;
+        assert_eq!(
+            run(source).unwrap(),
+            "replace_failed\nremove_failed\n120\n"
+        );
+    }
 }

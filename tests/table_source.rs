@@ -157,4 +157,12 @@ show rows of notes"#;
         );
         assert!(run(&source).unwrap_err().contains("limit"));
     }
+
+    #[test]
+    fn table_mutation_failure_leaves_previous_values_unchanged() {
+        let source = format!(
+            "{BASE}add row \"Tea\", 120 to expenses\ntry\nadd row \"Milk\", 1 / 0 to expenses\notherwise\nshow \"row_failed\"\nend try"
+        );
+        assert_eq!(run(&source).unwrap(), "row_failed\n");
+    }
 }
