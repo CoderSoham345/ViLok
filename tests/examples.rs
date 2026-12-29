@@ -232,6 +232,55 @@ fn discount_example_runs() {
 }
 
 #[test]
+fn recipe_scaling_example_scales_whole_and_fractional_quantities() {
+    for (input, expected) in [
+        (
+            b"4\n6\n".as_slice(),
+            ["Flour (g): 375", "Milk (mL): 562.5", "Sugar (g): 18.75"],
+        ),
+        (
+            b"3\n2\n".as_slice(),
+            ["Flour (g): 166.67", "Milk (mL): 250", "Sugar (g): 8.33"],
+        ),
+        (
+            b"4\n4\n".as_slice(),
+            ["Flour (g): 250", "Milk (mL): 375", "Sugar (g): 12.5"],
+        ),
+    ] {
+        let output = run("recipe-scaling.vilok", input);
+        assert_success(&output);
+        let stdout = text(&output.stdout);
+        assert!(stdout.contains("Original recipe servings?"));
+        assert!(stdout.contains("Desired servings?"));
+        assert_eq!(
+            stdout.lines().rev().take(3).collect::<Vec<_>>(),
+            expected.into_iter().rev().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn recipe_scaling_example_rejects_nonpositive_servings() {
+    for input in [b"0\n4\n".as_slice(), b"-2\n4\n", b"4\n0\n", b"4\n-1\n"] {
+        let output = run("recipe-scaling.vilok", input);
+        assert_success(&output);
+        let stdout = text(&output.stdout);
+        assert!(stdout.contains("Both serving counts must be positive."));
+        assert!(!stdout.contains("Flour (g):"));
+        assert!(!stdout.contains("Milk (mL):"));
+        assert!(!stdout.contains("Sugar (g):"));
+    }
+}
+
+#[test]
+fn recipe_scaling_example_retries_non_numeric_input() {
+    let output = run("recipe-scaling.vilok", b"four\n4\n6\n");
+    assert_success(&output);
+    let stdout = text(&output.stdout);
+    assert_eq!(last_line(&stdout), Some("Sugar (g): 18.75"));
+}
+
+#[test]
 fn decimal_example_runs() {
     let decimal = run("decimal.vilok", b"");
     assert_success(&decimal);
