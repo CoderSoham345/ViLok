@@ -64,8 +64,8 @@ fn check_items(data: &[i128], limits: StatsLimits) -> Result<usize, StatsError> 
     Ok(data.len())
 }
 
-fn tick(steps: &mut usize, limits: StatsLimits) -> Result<(), StatsError> {
-    *steps = steps.checked_add(1).ok_or_else(|| {
+fn charge_steps(steps: &mut usize, add: usize, limits: StatsLimits) -> Result<(), StatsError> {
+    *steps = steps.checked_add(add).ok_or_else(|| {
         StatsError::new(StatsErrorKind::StepLimitExceeded, "step counter overflow")
     })?;
     if *steps > limits.max_steps {
@@ -77,6 +77,37 @@ fn tick(steps: &mut usize, limits: StatsLimits) -> Result<(), StatsError> {
     Ok(())
 }
 
+fn sort_cost(n: usize) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let log2 = (usize::BITS - (n - 1).leading_zeros()) as usize;
+    n.saturating_mul(log2)
+}
+
+fn div_round_half_away_from_zero(num: i128, den: i128) -> Result<i128, StatsError> {
+    if den == 0 {
+        return Err(StatsError::new(
+            StatsErrorKind::Overflow,
+            "division by zero",
+        ));
+    }
+    let neg = (num < 0) ^ (den < 0);
+    let an = num.unsigned_abs();
+    let ad = den.unsigned_abs();
+    let q = an / ad;
+    let r = an % ad;
+    let rounded = if r.checked_mul(2).is_some_and(|d| d >= ad) {
+        q.checked_add(1)
+            .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "rounding overflow"))?
+    } else {
+        q
+    };
+    let signed = i128::try_from(rounded)
+        .map_err(|_| StatsError::new(StatsErrorKind::Overflow, "result overflow"))?;
+    Ok(if neg && rounded != 0 { -signed } else { signed })
+}
+
 pub fn count(data: &[i128], limits: StatsLimits) -> Result<usize, StatsError> {
     check_items(data, limits)
 }
@@ -86,7 +117,7 @@ pub fn sum(data: &[i128], limits: StatsLimits) -> Result<i128, StatsError> {
     let mut acc = 0i128;
     let mut steps = 0usize;
     for &x in data {
-        tick(&mut steps, limits)?;
+        charge_steps(&mut steps, 1, limits)?;
         acc = acc
             .checked_add(x)
             .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "sum overflow"))?;
@@ -106,7 +137,7 @@ pub fn min_max(data: &[i128], limits: StatsLimits) -> Result<(i128, i128), Stats
     let mut hi = first;
     let mut steps = 0usize;
     for &x in rest {
-        tick(&mut steps, limits)?;
+        charge_steps(&mut steps, 1, limits)?;
         if x < lo {
             lo = x;
         }
@@ -129,7 +160,7 @@ pub fn mean_x100(data: &[i128], limits: StatsLimits) -> Result<i128, StatsError>
     let scaled = s
         .checked_mul(100)
         .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "mean scaling overflow"))?;
-    Ok(scaled / (data.len() as i128))
+    div_round_half_away_from_zero(scaled, data.len() as i128)
 }
 
 pub fn median_x100(data: &[i128], limits: StatsLimits) -> Result<i128, StatsError> {
@@ -140,6 +171,8 @@ pub fn median_x100(data: &[i128], limits: StatsLimits) -> Result<i128, StatsErro
             "cannot compute median of empty data",
         ));
     }
+    let mut steps = 0usize;
+    charge_steps(&mut steps, sort_cost(data.len()), limits)?;
     let mut sorted = data.to_vec();
     sorted.sort_unstable();
     let n = sorted.len();
@@ -156,6 +189,35 @@ pub fn median_x100(data: &[i128], limits: StatsLimits) -> Result<i128, StatsErro
     }
 }
 
+fn variance_numerator(data: &[i128], limits: StatsLimits) -> Result<(i128, i128), StatsError> {
+    let n = data.len() as i128;
+    let mut s = 0i128;
+    let mut s2 = 0i128;
+    let mut steps = 0usize;
+    for &x in data {
+        charge_steps(&mut steps, 1, limits)?;
+        s = s
+            .checked_add(x)
+            .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "sum overflow"))?;
+        let sq = x
+            .checked_mul(x)
+            .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "square overflow"))?;
+        s2 = s2
+            .checked_add(sq)
+            .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "sum of squares overflow"))?;
+    }
+    let ns2 = n
+        .checked_mul(s2)
+        .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "variance numerator overflow"))?;
+    let ss = s
+        .checked_mul(s)
+        .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "variance numerator overflow"))?;
+    let num = ns2
+        .checked_sub(ss)
+        .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "variance numerator overflow"))?;
+    Ok((num, n))
+}
+
 pub fn variance_population_x100(data: &[i128], limits: StatsLimits) -> Result<i128, StatsError> {
     check_items(data, limits)?;
     if data.is_empty() {
@@ -164,23 +226,14 @@ pub fn variance_population_x100(data: &[i128], limits: StatsLimits) -> Result<i1
             "cannot compute population variance of empty data",
         ));
     }
-    let m100 = mean_x100(data, limits)?;
-    let mut acc = 0i128;
-    let mut steps = 0usize;
-    for &x in data {
-        tick(&mut steps, limits)?;
-        let diff = x
-            .checked_mul(100)
-            .and_then(|v| v.checked_sub(m100))
-            .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "variance diff overflow"))?;
-        let sq = diff
-            .checked_mul(diff)
-            .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "variance square overflow"))?;
-        acc = acc
-            .checked_add(sq)
-            .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "variance sum overflow"))?;
-    }
-    Ok(acc / (data.len() as i128 * 100))
+    let (num, n) = variance_numerator(data, limits)?;
+    let scaled = num
+        .checked_mul(100)
+        .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "variance scaling overflow"))?;
+    let den = n.checked_mul(n).ok_or_else(|| {
+        StatsError::new(StatsErrorKind::Overflow, "variance denominator overflow")
+    })?;
+    div_round_half_away_from_zero(scaled, den)
 }
 
 pub fn variance_sample_x100(data: &[i128], limits: StatsLimits) -> Result<i128, StatsError> {
@@ -191,12 +244,17 @@ pub fn variance_sample_x100(data: &[i128], limits: StatsLimits) -> Result<i128, 
             "sample variance requires at least 2 elements",
         ));
     }
-    let pop_num = variance_population_x100(data, limits)?
-        .checked_mul(data.len() as i128)
-        .ok_or_else(|| {
-            StatsError::new(StatsErrorKind::Overflow, "sample variance scaling overflow")
-        })?;
-    Ok(pop_num / ((data.len() - 1) as i128))
+    let (num, n) = variance_numerator(data, limits)?;
+    let scaled = num.checked_mul(100).ok_or_else(|| {
+        StatsError::new(StatsErrorKind::Overflow, "sample variance scaling overflow")
+    })?;
+    let den = n.checked_mul(n - 1).ok_or_else(|| {
+        StatsError::new(
+            StatsErrorKind::Overflow,
+            "sample variance denominator overflow",
+        )
+    })?;
+    div_round_half_away_from_zero(scaled, den)
 }
 
 pub fn quantile_nearest_rank(
@@ -217,6 +275,8 @@ pub fn quantile_nearest_rank(
             "quantile percent must be in 1..=100",
         ));
     }
+    let mut steps = 0usize;
+    charge_steps(&mut steps, sort_cost(data.len()), limits)?;
     let mut sorted = data.to_vec();
     sorted.sort_unstable();
     let rank = ((percent as usize) * sorted.len()).div_ceil(100);
@@ -257,7 +317,7 @@ pub fn histogram(
         .ok_or_else(|| StatsError::new(StatsErrorKind::Overflow, "histogram span overflow"))?;
     let mut steps = 0usize;
     for &x in data {
-        tick(&mut steps, limits)?;
+        charge_steps(&mut steps, 1, limits)?;
         let idx = if span == 0 {
             0
         } else {

@@ -113,3 +113,21 @@ fn enforces_limits_and_overflow_atomically() {
     assert_eq!(eo.kind, StatsErrorKind::Overflow);
     assert!(eo.is_uncatchable());
 }
+
+#[test]
+fn matches_non_integral_mean_and_exact_variance_and_sort_budget() {
+    let d = [1, 2, 2];
+    assert_eq!(mean_x100(&d, lim()).unwrap(), 167);
+    assert_eq!(variance_population_x100(&d, lim()).unwrap(), 22);
+    assert_eq!(variance_sample_x100(&d, lim()).unwrap(), 33);
+    let es = median_x100(
+        &[4, 3, 2, 1],
+        StatsLimits {
+            max_steps: 4,
+            ..lim()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(es.kind, StatsErrorKind::StepLimitExceeded);
+    assert!(es.is_uncatchable());
+}
