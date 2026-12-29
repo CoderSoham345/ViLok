@@ -11,7 +11,7 @@ set msg to fill template "Hello, {{name}}! You scored {{score}}." with details
 ## Design & Compatibility Rules
 
 - **Single-pass literal replacement only:** Replaces `{{key}}` tokens from an explicit key/value map. No nested/recursive expansion, expressions, loops, conditionals, regex, or file/env access.
-- **Escaping compatibility:** `\{\{` (or `\{{`) emits a literal `{{` and `}}` outside a placeholder emits literal `}}`, avoiding conflicts with the existing formatting proposal.
+- **Escaping compatibility:** `\{\{` emits a literal `{{` and `}}` outside a placeholder emits literal `}}`, avoiding conflicts with the existing formatting proposal.
 - **Readable diagnostics:** Clear English errors for unclosed `{{`, empty `{{}}`, and missing keys.
 - **Non-executable values:** Replacement values containing `{{...}}` remain literal text and are never re-parsed.
 
