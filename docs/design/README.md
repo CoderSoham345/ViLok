@@ -36,6 +36,7 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | [Control composition](control-composition.md) | Candidate repeat-while, constants, task composition and procedures |
 | [Next language package](next-language-package.md) | Constants, ranges, lists of records, `repeat while`, optional values and modules |
 | [Desktop apps](desktop-apps.md) | Windows, boxes, buttons, `when` |
+| [Schedule interval merging](interval-merge.md) | Isolated half-open date/time interval union proposal |
 | [AI generation rules](ai-generation-rules.md) | Rules, common mistakes and evaluation tasks for AI-written ViLok |
 | [Roadmap](language-roadmap.md) | Feature scores and build order |
 | [Decisions needed](decisions-needed.md) | Questions and recorded outcomes |
