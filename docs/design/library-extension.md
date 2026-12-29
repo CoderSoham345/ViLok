@@ -40,6 +40,25 @@ to the `default` feature list in `Cargo.toml` and record the decision in
   root) is a recoverable error, so `try` ... `otherwise` can handle it.
 - Results are exact ViLok values. There is no binary floating point.
 
+## Same meaning as existing wording
+
+Like catalog 1.0.0, which already has `text.length` beside `length of`, some
+entries give a qualified library name to something the core can already say.
+They return the same result, so a reviewer can keep or drop them as a group.
+
+| Library call | Existing wording | Status of the wording |
+| --- | --- | --- |
+| `text.split`, `text.join`, `text.replace` | `split ... at`, `joined by`, `replace every ... with ... in` | approved |
+| `stats.sum`, `stats.mean`, `stats.minimum`, `stats.maximum` | `sum of`, `average of`, `minimum of`, `maximum of` | candidate |
+| `math.power`, `math.square_root`, `math.ceiling`, `math.floor` | `to the power of`, `square root of`, `round ... up`, `round ... down` | candidate |
+| `math.absolute`, `math.minimum`, `math.maximum` | `absolute value of`, `smaller of`, `larger of` | candidate |
+| `text.repeat`, `text.count` | `repeated ... times`, `count ... in` | candidate |
+
+The library forms add explicit places for square roots, exact wide
+intermediates for statistics and the same call shape as the rest of the
+catalog. If Sajid prefers one way to say each thing, these rows are the ones
+to remove before approval.
+
 ## Left out on purpose
 
 Open issues and pull requests already cover some nearby functions, so this
@@ -92,12 +111,17 @@ repeated in the library.
 | `stats.variance` | numbers | population variance |
 | `stats.sample_variance` | numbers | sample variance (divides by `n - 1`) |
 
-- Sums, products and squared sums are exact. The only rounding is the one
-  final division in `stats.mean` and the two variances, which follows the
-  approved `/` rule: 10 decimal places, ties away from zero. The variance is
-  computed as `(n * sum(d^2) - sum(d)^2) / (n * n)`, with each `d` measured
-  from the first item. Measuring from the first item does not change the
-  answer but keeps large, close values such as prices or timestamps exact.
+- `stats.sum`, `stats.mean` and the variances keep every intermediate exact
+  and unlimited by the Number range; only the final result has to fit. So
+  the mean of `9000000000000000000, 9000000000000000000` works even though
+  their total is too large to show, and the variance of `0.3333333333, 1` is
+  exact even though its squares need 20 decimal places. The only rounding is
+  the one final division in `stats.mean` and the two variances, which
+  follows the approved `/` rule: 10 decimal places, ties away from zero. The
+  variance is `(n * sum(d^2) - sum(d)^2) / (n * n)`, with each `d` measured
+  from the first item.
+- `stats.product` multiplies in order with ordinary checked Numbers, so each
+  running product must stay in the Number range and within 18 places.
 - An empty list is an error for `stats.mean`, `stats.minimum`,
   `stats.maximum` and `stats.variance`. `stats.sample_variance` needs at
   least two numbers.

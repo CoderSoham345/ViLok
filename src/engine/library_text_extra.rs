@@ -115,9 +115,13 @@ pub(super) fn call(
             let Value::Number(times) = &args[1] else {
                 return Err("Expected a repeat count.".into());
             };
+            // Any whole count of 0 or more is valid on every host; a count
+            // too big for this machine saturates, so the size check decides
+            // the same way natively and in the 32-bit browser build.
             let times = times
                 .to_i64()
-                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n >= 0)
+                .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
                 .ok_or_else(|| {
                     Fault::skippable("The repeat count must be a whole number of 0 or more.")
                 })?;
@@ -243,6 +247,19 @@ mod tests {
         // Output size is refused before allocation and is not catchable.
         assert!(
             !run("text.repeat", vec![s("ab"), n(4000)])
+                .unwrap_err()
+                .skippable
+        );
+        // Counts beyond a 32-bit usize behave the same on every host.
+        assert!(
+            !run("text.repeat", vec![s("ab"), n(5_000_000_000)])
+                .unwrap_err()
+                .skippable
+        );
+        assert_eq!(run("text.repeat", vec![s(""), n(i64::MAX)]).unwrap(), s(""));
+        let half = Value::Number(Decimal::parse("1.5").unwrap());
+        assert!(
+            run("text.repeat", vec![s("ab"), half])
                 .unwrap_err()
                 .skippable
         );

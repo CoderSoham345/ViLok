@@ -109,6 +109,17 @@ otherwise
 end try
 show length of data
 try
+    set x to library math.combinations using 2000000000, 1000000000
+otherwise
+    show "combinations too large"
+end try
+set thirds to list of 0.3333333333, 1
+set spread to library stats.variance using thirds
+show spread
+set big to list of 9000000000000000000, 9000000000000000000
+set middle to library stats.mean using big
+show middle
+try
     set x to library text.split using "a", ""
 otherwise
     show "empty separator"
@@ -119,7 +130,7 @@ show total"#;
     assert!(result.ok, "{}", result.message);
     assert_eq!(
         result.output,
-        b"empty\nnegative\ntoo large\nfactorial too large\n2\nempty separator\n0\n"
+        b"empty\nnegative\ntoo large\nfactorial too large\n2\ncombinations too large\n0.1111111111\n9000000000000000000\nempty separator\n0\n"
     );
 }
 

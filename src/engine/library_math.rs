@@ -101,8 +101,7 @@ pub(super) fn call(name: &str, args: Vec<Value>, budget: &EvalBudget) -> Result<
             } else {
                 k
             };
-            charge(budget, usize::try_from(steps).unwrap_or(usize::MAX))?;
-            arrangements(name == "math.combinations", n, steps).map(Value::Number)
+            arrangements(name == "math.combinations", n, steps, budget).map(Value::Number)
         }
         _ => Err("Unknown pure math library function.".into()),
     }
@@ -142,11 +141,14 @@ fn power_error(error: DecimalError, overflow: impl Fn(DecimalError) -> Fault) ->
 /// `n! / (n - k)!` for permutations, or the binomial coefficient for
 /// combinations, with every intermediate checked. The binomial loop divides
 /// exactly at each step because `C(n, i + 1) = C(n, i) * (n - i) / (i + 1)`.
-fn arrangements(combinations: bool, n: i64, k: i64) -> Result<Decimal, Fault> {
+/// Each step is charged as it runs: a result that is too large fails within
+/// about 64 steps, so big inputs give the catchable error, not a budget stop.
+fn arrangements(combinations: bool, n: i64, k: i64, budget: &EvalBudget) -> Result<Decimal, Fault> {
     let too_large = || Fault::skippable("The result is too large.");
     let limit = i128::from(i64::MAX);
     let mut count: i128 = 1;
     for i in 0..i128::from(k) {
+        charge(budget, 1)?;
         let factor = i128::from(n) - i;
         count = count.checked_mul(factor).ok_or_else(too_large)?;
         if combinations {
@@ -351,6 +353,12 @@ mod tests {
         data_error("math.combinations", &["3", "4"]);
         data_error("math.permutations", &["100", "50"]);
         data_error("math.combinations", &["100", "50"]);
+        // Huge inputs fail fast as data errors instead of using up the run.
+        data_error("math.combinations", &["2000000000", "1000000000"]);
+        data_error(
+            "math.permutations",
+            &["9223372036854775807", "9223372036854775807"],
+        );
     }
 
     #[test]
