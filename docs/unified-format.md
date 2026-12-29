@@ -33,3 +33,8 @@ Overflow or limit exhaustion fails atomically and is marked uncatchable so `try`
 
 - `src/unified_format_prototype.rs` — isolated, dependency-free, `#![forbid(unsafe_code)]` prototype.
 - `tests/unified_format_prototype.rs` — deterministic Cargo integration tests.
+
+## Comparison with Existing Formatter (src/format_prototype.rs)
+
+- `src/format_prototype.rs` exposes `format_bounded`, `is_valid_identifier`, `FormatValue`, `ExactDecimal`, and `FormatError`.
+- This prototype keeps the proposal-only single-pass surface isolated and adds preflight remaining-output-allowance checks before cloning `FormatValue::Text` in both plain and formatted/padded branches.

@@ -287,7 +287,24 @@ pub fn format_unified(
             })?;
             let rendered = match spec {
                 None => match val {
-                    FormatValue::Text(t) => t.clone(),
+                    FormatValue::Text(t) => {
+                        let next = out.len().checked_add(t.len()).ok_or_else(|| {
+                            FormatError::new(
+                                FormatErrorKind::OutputLimitExceeded,
+                                "output size overflow",
+                            )
+                        })?;
+                        if next > limits.max_output_bytes {
+                            return Err(FormatError::new(
+                                FormatErrorKind::OutputLimitExceeded,
+                                format!(
+                                    "output exceeded max_output_bytes ({})",
+                                    limits.max_output_bytes
+                                ),
+                            ));
+                        }
+                        t.clone()
+                    }
                     FormatValue::Int(n) => n.to_string(),
                     FormatValue::Bool(b) => b.to_string(),
                     FormatValue::Decimal { scaled, scale } => {
@@ -316,7 +333,24 @@ pub fn format_unified(
                         ));
                     }
                     let base = match val {
-                        FormatValue::Text(t) => t.clone(),
+                        FormatValue::Text(t) => {
+                            let next = out.len().checked_add(t.len()).ok_or_else(|| {
+                                FormatError::new(
+                                    FormatErrorKind::OutputLimitExceeded,
+                                    "output size overflow",
+                                )
+                            })?;
+                            if next > limits.max_output_bytes {
+                                return Err(FormatError::new(
+                                    FormatErrorKind::OutputLimitExceeded,
+                                    format!(
+                                        "output exceeded max_output_bytes ({})",
+                                        limits.max_output_bytes
+                                    ),
+                                ));
+                            }
+                            t.clone()
+                        }
                         FormatValue::Int(n) => n.to_string(),
                         FormatValue::Bool(b) => b.to_string(),
                         FormatValue::Decimal { scaled, scale } => {
