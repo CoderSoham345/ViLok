@@ -1,0 +1,144 @@
+# Pure library extension: catalog 1.1.0 candidate
+
+> **Status:** Candidate. Implemented in the shared Rust interpreter and tested,
+> but not approved. Ordinary builds keep the approved [catalog 1.0.0](pure-library-source.md)
+> unchanged. A host opts in with the `candidate-library-extended` Cargo
+> feature; without it every name below is an unknown function at check time,
+> before any step runs. Part of #214.
+
+The extension adds 24 functions in three groups: exact number helpers
+(`math`), statistics over number lists (`stats`) and more text helpers
+(`text`). They use the approved call form and nothing else:
+
+```vilok
+set side to library math.square_root using 2, 4
+set scores to list of 72, 85, 90, 85, 61, 100
+set average to library stats.mean using scores
+set parts to library text.split using "tea,milk,sugar", ","
+```
+
+Try the [runnable example](library-extension-source.vilok):
+
+```sh
+cargo run --features candidate-library-extended -- run docs/design/library-extension-source.vilok
+```
+
+To approve the catalog for ordinary builds, add `candidate-library-extended`
+to the `default` feature list in `Cargo.toml` and record the decision in
+[decisions.md](../decisions.md).
+
+## Same rules as catalog 1.0.0
+
+- A closed list of names written in Rust. Programs cannot register, load or
+  compute function names. No file, network, shell, clock, randomness or
+  secret access.
+- Input kinds and the number of inputs are checked before the program runs.
+- Every call charges the shared run work ledger, then charges its own scan,
+  output and stored list items. Size, storage and work limits stop the run,
+  even inside `try`.
+- Bad data (an empty list for a mean, reversed bounds, a negative square
+  root) is a recoverable error, so `try` ... `otherwise` can handle it.
+- Results are exact ViLok values. There is no binary floating point.
+
+## Left out on purpose
+
+Open issues and pull requests already cover some nearby functions, so this
+extension does not add them: clamp and interval checks (#194), histograms
+(#197), running and moving-window totals (#271, PR #285), word and
+character-class tokenizing (#272), formatting and padding (#223), and
+whole-number gcd, lcm, sign, parity and divisibility (#225).
+
+## Math
+
+All inputs and results are ordinary exact Numbers.
+
+| Function | Inputs | Result |
+| --- | --- | --- |
+| `math.absolute` | number | the value without its sign |
+| `math.floor` | number | the nearest whole number at or below it |
+| `math.ceiling` | number | the nearest whole number at or above it |
+| `math.truncate` | number | the whole part, dropping the fraction toward zero |
+| `math.minimum`, `math.maximum` | number, number | the smaller or larger value |
+| `math.power` | base, exponent | exact `base` to a whole exponent from 0 to 4096 |
+| `math.square_root` | number, places | square root rounded to 0 to 10 places |
+| `math.factorial` | whole number 0 to 20 | `n!` |
+| `math.combinations` | n, k | ways to choose `k` of `n` items, order ignored |
+| `math.permutations` | n, k | ordered ways to pick `k` of `n` items |
+
+- `math.power` refuses a negative or fractional exponent. `0` to the power
+  `0` is `1`. A result outside the Number range, or one that needs more than
+  18 decimal places (such as `0.1` to the power `19`), fails instead of
+  being rounded.
+- `math.square_root` needs the number of places because most roots never
+  end. It finds the exact root to one extra digit and rounds that digit,
+  ties away from zero, like `round ... to ... places`. So the result is the
+  correctly rounded root, not a rounded estimate. Negative inputs fail.
+- `math.factorial`, `math.combinations` and `math.permutations` need whole
+  numbers with `0 <= k <= n`. Every step is checked, so a result above the
+  Number range fails instead of wrapping.
+
+## Statistics
+
+Inputs are lists of numbers. Median, percentile, spread and modes already
+have approved source wording (`median of scores` and so on), so they are not
+repeated in the library.
+
+| Function | Inputs | Result |
+| --- | --- | --- |
+| `stats.sum` | numbers | exact total; `0` for an empty list |
+| `stats.product` | numbers | exact product; `1` for an empty list |
+| `stats.mean` | numbers | total divided by the count |
+| `stats.minimum`, `stats.maximum` | numbers | smallest or largest item |
+| `stats.variance` | numbers | population variance |
+| `stats.sample_variance` | numbers | sample variance (divides by `n - 1`) |
+
+- Sums, products and squared sums are exact. The only rounding is the one
+  final division in `stats.mean` and the two variances, which follows the
+  approved `/` rule: 10 decimal places, ties away from zero. The variance is
+  computed as `(n * sum(d^2) - sum(d)^2) / (n * n)`, with each `d` measured
+  from the first item. Measuring from the first item does not change the
+  answer but keeps large, close values such as prices or timestamps exact.
+- An empty list is an error for `stats.mean`, `stats.minimum`,
+  `stats.maximum` and `stats.variance`. `stats.sample_variance` needs at
+  least two numbers.
+- For standard deviation, take the square root of the variance:
+  `library math.square_root using spread, 4`.
+
+## Text
+
+These add to the approved `text.*` functions and follow the same Unicode
+rules: they count Unicode scalar values, not grapheme clusters or bytes, and
+never normalize text or change its case.
+
+| Function | Inputs | Result |
+| --- | --- | --- |
+| `text.reverse` | text | the characters in reverse order |
+| `text.repeat` | text, count | the text repeated a whole number of times |
+| `text.count` | text, search text | non-overlapping matches |
+| `text.replace` | text, old, new | every literal match of `old` replaced |
+| `text.split` | text, separator | list of pieces, keeping empty pieces |
+| `text.join` | list of text, separator | one text with the separator between items |
+
+- `text.reverse` reverses Unicode scalar values. A letter written with a
+  separate combining mark, such as many Bangla or Hindi vowel signs, can
+  come out with the mark on the other side.
+- Empty search text and an empty separator are errors, as in `text.find`.
+- `text.replace` and `text.repeat` work out the exact size of the result
+  before building it. A result above the host's text size limit stops the
+  run and nothing is allocated.
+- `text.split` returns a text list, which cannot hold control characters,
+  so a piece with a tab or other control character fails. Empty pieces are
+  kept, so `text.join` with the same separator gives the original text back.
+
+## Tests
+
+- Unit tests for every function, including edges, limits and recoverable
+  versus fatal errors: `src/engine/library_math.rs`,
+  `src/engine/library_stats.rs`, `src/engine/library_text_extra.rs`. They run
+  in every build.
+- Source tests in `tests/library_extended_source.rs` check the example in the
+  native runner and the playground engine, check-time rejection of wrong
+  kinds and arity, `try` recovery without changing inputs, and limits that
+  stop the run even inside `try`. With ordinary features the same test
+  checks that the names stay unknown and nothing runs. CI runs the feature
+  through `cargo test --locked --all-features`.
