@@ -133,3 +133,29 @@ fn enforces_compile_stack_and_step_limits_atomically() {
     assert_eq!(le.kind, IrErrorKind::StepLimitExceeded);
     assert!(le.is_uncatchable());
 }
+
+#[test]
+fn sub_mul_and_eq_match_reference_value() {
+    let prog = IrProgram::new(
+        vec![
+            IrValue::Int(10),
+            IrValue::Int(3),
+            IrValue::Int(2),
+            IrValue::Int(14),
+        ],
+        0,
+        vec![
+            Opcode::PushConst(0),
+            Opcode::PushConst(1),
+            Opcode::Sub,
+            Opcode::PushConst(2),
+            Opcode::Mul,
+            Opcode::PushConst(3),
+            Opcode::Eq,
+            Opcode::Halt,
+        ],
+        lim(),
+    )
+    .unwrap();
+    assert_eq!(execute_ir(&prog, lim()).unwrap(), Some(IrValue::Bool(true)));
+}
