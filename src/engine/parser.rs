@@ -180,7 +180,9 @@ fn name_error(word: &str) -> String {
     match number_like(word) {
         Some('.') => {
             return match Decimal::parse(word) {
-                Ok(_) => unreachable!("a valid decimal should be parsed before name checking"),
+                Ok(_) => {
+                    format!("'{word}' is a number, so it cannot be a name. Choose a name like 'my_name'.")
+                }
                 Err(DecimalError::InvalidFormat) => {
                     "Write a number like 5, -3 or 2.50, with digits on both sides of the decimal point."
                         .into()
@@ -5181,7 +5183,10 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
 
     let mut visiting = Vec::new();
     let mut visited = HashSet::new();
-    for task_name in &task_names {
+    // Walk tasks in source order, not hash order, so the reported cycle is the
+    // same on every run and platform.
+    for task in &raw_tasks {
+        let task_name = task.header[1];
         if let Some(cycle) = visit_task(task_name, &call_graph, &mut visiting, &mut visited) {
             return Err(error(
                 1,
