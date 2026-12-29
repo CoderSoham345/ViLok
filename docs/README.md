@@ -34,6 +34,7 @@ Find the right guide for what you are doing.
 - [CI debugging walkthrough](CI-debugging.md) — read a failed CI check, reproduce it locally, and report the result.
 - [Release checklist](release-checklist.md) — metrics, security review, packaging, and release notes template.
 - [Security testing](security-testing.md) — budgets, permission policy tests, measured performance and limitations.
+- [Adversarial fuzz testing](fuzzing.md) — hostile source, answers and nesting thrown at the engine on every test run, and how to run it longer.
 - [Threat model](design/threat-model.md) — what is protected now, trust boundaries and path safety rules.
 - [Read-only capability proof](design/read-only-capability-proof.md) — isolated read-only policy proof, threat matrix and comparison.
 - [AI contributor rules](../AGENTS.md) — shared workflow for coding assistants.
