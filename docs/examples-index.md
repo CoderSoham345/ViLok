@@ -44,7 +44,7 @@ interpreter but not yet approved as stable language behavior.
 
 ### Try the recipe scaling example
 
-Run `vilok run examples/recipe-scaling.vilok`. Enter two positive whole
+Run `vilok run examples/recipe-scaling.vilok`. Enter two positive
 numbers: the original serving count and the desired serving count.
 The fictional original quantities are 250 g flour, 375 mL milk and 12.5 g
 sugar. Each quantity is multiplied by the desired serving count, divided
