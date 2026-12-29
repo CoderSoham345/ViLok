@@ -30,7 +30,7 @@ fn arithmetic_and_bounded_loop_match_reference_value() {
             Opcode::LoadLocal(1),
             Opcode::PushConst(2),
             Opcode::Lt,
-            Opcode::JumpIfFalse(16),
+            Opcode::JumpIfFalse(17),
             Opcode::LoadLocal(0),
             Opcode::LoadLocal(1),
             Opcode::Add,
