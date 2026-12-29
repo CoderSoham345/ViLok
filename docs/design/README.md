@@ -12,6 +12,7 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | Document | What it covers |
 | --- | --- |
 | [Isolated test blocks](assertions.md) | Candidate assertion suite with fresh test-local state |
+| [Source spans](source-spans.md) | Isolated mapping from checker lines and checked instructions to exact source text |
 | [Language consistency](language-consistency.md) | Where today's wording and earlier proposals disagree, and fixes |
 | [Input sizes](input-limits.md) | Configurable budgets, UTF-8 and oversized answers |
 | [Threat model](threat-model.md) | Assets, trust boundaries, enforced limits and path safety before file commands |
