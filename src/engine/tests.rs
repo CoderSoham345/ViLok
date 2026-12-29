@@ -1964,6 +1964,21 @@ fn candidate_repeat_while_supports_checked_conditions_and_control_flow() {
 }
 
 #[test]
+fn nested_nearest_loop_break_and_continue_control() {
+    assert_eq!(
+        run(
+            "set outer_items to list of 1, 2\nfor each item in outer_items\nset inner to 0\nrepeat while inner is less than 4\nset inner to inner + 1\nif inner is 2\ncontinue\nend if\nif inner is 4\nbreak\nend if\nshow (item * 10) + inner\nend repeat\nend for\nset count to 0\nrepeat 2 times\nset count to count + 1\nset inner_items to list of 10, 20, 30\nfor each x in inner_items\nif x is 20\ncontinue\nend if\nif x is 30\nbreak\nend if\nshow (count * 100) + x\nend for\nend repeat",
+            "",
+        ),
+        "11\n13\n21\n23\n110\n210\n",
+    );
+    rejects(
+        "set items to list of 1, 2\nfor each x in items\nif x is 1\nbreak\nend if\nend for\nshow x",
+        "'x' might have no value here",
+    );
+}
+
+#[test]
 fn candidate_repeat_until_supports_checked_conditions_and_control_flow() {
     assert_eq!(
         run(
