@@ -7,6 +7,7 @@ Find the right guide for what you are doing.
 - [One-page language guide](guide.md) — learn all current ViLok commands on one page.
 - [Installation guide](installation.md) — download or build ViLok on Windows, macOS, and Linux.
 - [Troubleshooting](troubleshooting.md) — plain-English fixes for common mistakes and errors.
+- [CLI exit status and output streams](cli-reference.md) — exit codes, stdout vs. stderr, and what to do after a failed `check`.
 
 ## AI-assisted developers ("vibe coders")
 - [One-page language guide](guide.md) — compact enough to paste into any AI prompt.
