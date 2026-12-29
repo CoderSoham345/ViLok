@@ -217,3 +217,21 @@ fn rounds_once_ties_away_from_zero_across_places() {
         "1|-1|1.5|1.23|1.235"
     );
 }
+
+#[test]
+fn checks_output_bounds_before_padding_allocation() {
+    let vals = BTreeMap::from([("a".into(), FormatValue::Text("hi".into()))]);
+    let e = format_unified(
+        "{{a:<10}}",
+        &vals,
+        false,
+        false,
+        FormatLimits {
+            max_output_bytes: 5,
+            ..lim()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.kind, FormatErrorKind::OutputLimitExceeded);
+    assert!(e.is_uncatchable());
+}

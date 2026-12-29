@@ -161,13 +161,33 @@ fn format_decimal(
     })
 }
 
-fn apply_align(text: String, align: Align, width: usize) -> String {
-    let len = text.chars().count();
-    if len >= width {
-        return text;
+fn apply_align(
+    text: String,
+    align: Align,
+    width: usize,
+    max_output_bytes: usize,
+) -> Result<String, FormatError> {
+    let char_len = text.chars().count();
+    if char_len >= width {
+        if text.len() > max_output_bytes {
+            return Err(FormatError::new(
+                FormatErrorKind::OutputLimitExceeded,
+                format!("output exceeded max_output_bytes ({max_output_bytes})"),
+            ));
+        }
+        return Ok(text);
     }
-    let pad = width - len;
-    match align {
+    let pad = width - char_len;
+    let need = text.len().checked_add(pad).ok_or_else(|| {
+        FormatError::new(FormatErrorKind::OutputLimitExceeded, "output size overflow")
+    })?;
+    if need > max_output_bytes {
+        return Err(FormatError::new(
+            FormatErrorKind::OutputLimitExceeded,
+            format!("output exceeded max_output_bytes ({max_output_bytes})"),
+        ));
+    }
+    Ok(match align {
         Align::Left => format!("{text}{}", " ".repeat(pad)),
         Align::Right => format!("{}{text}", " ".repeat(pad)),
         Align::Center => {
@@ -175,7 +195,7 @@ fn apply_align(text: String, align: Align, width: usize) -> String {
             let right = pad - left;
             format!("{}{text}{}", " ".repeat(left), " ".repeat(right))
         }
-    }
+    })
 }
 
 pub fn format_unified(
@@ -303,7 +323,7 @@ pub fn format_unified(
                             format_decimal(*scaled, *scale, None, limits.max_output_bytes)?
                         }
                     };
-                    apply_align(base, align, width)
+                    apply_align(base, align, width, limits.max_output_bytes)?
                 }
                 Some(s) => {
                     if let Ok(prec) = s.parse::<u32>() {
