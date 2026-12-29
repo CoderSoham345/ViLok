@@ -35,7 +35,8 @@ def run_native(fixture):
             timeout=15,
         )
         combined = (proc.stdout + ("\n" + proc.stderr if proc.stderr else "")).strip()
-        return {"ok": proc.returncode == 0, "output": combined}
+        return {"ok": proc.returncode == 0, "output": combined,
+                "stdout": proc.stdout.removesuffix("\n")}
     finally:
         try:
             os.unlink(tmp_path)
@@ -52,18 +53,14 @@ def run_wasm(page, fixture):
     ed.fill(fixture["source"])
     inp.fill(fixture.get("stdin", ""))
 
-    if fixture["mode"] == "check":
-        fr.locator("#checkBtn").click()
-        page.wait_for_timeout(150)
-        text = term.inner_text().strip()
-        ok = "Check passed. No steps ran." in text
-        return {"ok": ok, "output": text}
-    else:
-        fr.locator("#runBtn").click()
-        page.wait_for_timeout(200)
-        text = term.inner_text().strip()
-        ok = "Program finished." in text
-        return {"ok": ok, "output": text}
+    selector = "#checkBtn" if fixture["mode"] == "check" else "#runBtn"
+    fr.locator(selector).click()
+    # Starting a new invocation clears the terminal synchronously; wait for
+    # its actual final worker response rather than guessing a sleep interval.
+    term.locator(".term-ok, .term-error").first.wait_for(timeout=15000)
+    outputs = term.locator(".term-output").all_text_contents()
+    return {"ok": term.locator(".term-ok").count() > 0,
+            "output": term.inner_text().strip(), "stdout": "\n".join(outputs)}
 
 
 def check_expectations(fixture, result):
@@ -72,11 +69,19 @@ def check_expectations(fixture, result):
     for needle in fixture.get("expected_contains", []):
         if needle not in result["output"]:
             return False
-    return True
+    if any(text in result["output"] for text in fixture.get("expected_absent", [])):
+        return False
+    return "expected_stdout" not in fixture or result["stdout"] == fixture["expected_stdout"]
 
 
 def main():
     fixtures = json.loads(FIXTURES_PATH.read_text(encoding="utf-8"))
+    for fixture in fixtures:
+        if "source_file" in fixture:
+            name = fixture["source_file"]
+            if pathlib.Path(name).name != name or not name.endswith(".vilok") or "source" in fixture:
+                raise ValueError("Expected a single local .vilok source filename")
+            fixture["source"] = (FIXTURES_PATH.parent / name).read_text(encoding="utf-8")
     if len(fixtures) < 12:
         raise RuntimeError(f"Expected at least 12 fixtures, found {len(fixtures)}")
 
