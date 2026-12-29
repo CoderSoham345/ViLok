@@ -1972,6 +1972,10 @@ fn nested_nearest_loop_break_and_continue_control() {
         ),
         "11\n13\n21\n23\n110\n210\n",
     );
+    rejects(
+        "set items to list of 1, 2\nfor each x in items\nif x is 1\nbreak\nend if\nend for\nshow x",
+        "'x' might have no value here",
+    );
 }
 
 #[test]
