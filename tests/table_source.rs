@@ -161,8 +161,17 @@ show rows of notes"#;
     #[test]
     fn table_mutation_failure_leaves_previous_values_unchanged() {
         let source = format!(
-            "{BASE}add row \"Tea\", 120 to expenses\ntry\nadd row \"Milk\", 1 / 0 to expenses\notherwise\nshow \"row_failed\"\nend try"
+            "{BASE}add row \"Tea\", 120 to expenses\ntry\nadd row \"Milk\", 1 / 0 to expenses\notherwise\nshow \"row_failed\"\nend try\ntry\nset cell amount of row 1 of expenses to 1 / 0\notherwise\nshow \"cell_failed\"\nend try\nshow rows of expenses\nshow cell item of row 1 of expenses\nshow cell amount of row 1 of expenses"
         );
-        assert_eq!(run(&source).unwrap(), "row_failed\n");
+        assert_eq!(
+            run(&source).unwrap(),
+            "row_failed\ncell_failed\n1\nTea\n120\n"
+        );
+        assert!(check(&format!("{BASE}add row \"Tea\" to expenses")).is_err());
+        assert!(check(&format!("{BASE}add row 1, 2 to expenses")).is_err());
+        assert!(check(&format!(
+            "{BASE}add row \"Tea\", 120 to expenses\nset cell amount of row 1 of expenses to \"bad\""
+        ))
+        .is_err());
     }
 }
