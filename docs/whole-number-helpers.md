@@ -1,28 +1,21 @@
 # Checked Whole-Number Helpers (Proposal)
 
-> **Status:** Proposal-only design document and synthetic in-memory prototype (Part of #214, building on #146 and coordinating with #194). No public grammar changes or existing language behavior modifications are included.
+> **Status:** Proposal-only design document and synthetic in-memory prototype (Part of #214, Part of #225, building on #146 and coordinating with #194). Keep #225 open until source-level integration and examples are ready.
 
-## Scope & Coordination
+## Scope & Reuse
 
-- Builds on **#146** (gcd, lcm, and divisibility) using the approved decimal number model (scaled: i128, scale: u32).
+- Reuses **#146** (src/integer_math_prototype.rs): `ExactNumber`, `MathError`, `MathErrorKind`, `MathLimits`, `gcd`, `lcm`, and `is_divisible` directly rather than defining a competing numeric model.
+- Adds `sign`, `is_even`, and `is_odd` on top of `ExactNumber`
 - Coordinates with **#194** (clamp and interval validation) and does not reimplement clamping.
 - Pure in-memory safe Rust only (#![forbid(unsafe_code)], UTF-8 without BOM); no dependencies, JS/TS, or I/O.
 
-## Supported Helpers
+## Zero Rule for `lcm` & Validation
 
-- `gcd(a, b)` — non-negative greatest common divisor; `gcd(0, 0) = 0`.
-- `lcm(a, b)` — non-negative least common multiple; `lcm(0, x) = 0`; checked division-before-multiply prevents avoidable overflow.
-- `sign(n)` — returns `-1`, `0`, or `1`.
-- `is_divisible(a, b)` — exact divisibility check; rejects zero divisor explicitly.
-- `is_even(n)` / `is_odd(n)` — parity checks.
-
-## Validation & Error Classification
-
-- **Whole-number guard:** Rejects fractional decimal values (where the fractional part is non-zero).
-- **Zero divisor:** Explicitly rejected by `is_divisible`.
-- **Overflow & resource limits:** `abs(i128::MIN)`, `lcm` overflow, and `max_steps` exhaustion fail atomically and are marked uncatchable so `try` cannot swallow them.
+- Both operands of `lcm(a, b)` are **validated first** as whole numbers (rejecting fractional operands and `i128::MIN` overflow) before applying `lcm(0, x) = 0`
+- `gcd(0, 0) = 0`; `is_divisible` rejects zero divisors explicitly.
+- Overflow and `max_steps` exhaustion fail atomically and are marked uncatchable so `try` cannot swallow them.
 
 ## Prototype Location
 
-- `src/whole_number_helpers_prototype.rs` — isolated, dependency-free, `#![forbid(unsafe_code)]` prototype.
+- `src/whole_number_helpers_prototype.rs` — thin wrapper re-exporting #146 helpers plus `sign`, `is_even`, and `is_odd`
 - `tests/whole_number_helpers_prototype.rs` — deterministic Cargo integration tests.
