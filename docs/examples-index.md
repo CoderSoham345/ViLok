@@ -34,12 +34,41 @@ interpreter but not yet approved as stable language behavior.
 | [text-adventure.vilok](../examples/text-adventure.vilok) | Stable | Interactive choice and text comparison |
 | [contact-list.vilok](../examples/contact-list.vilok) | Candidate ([decisions](decisions.md)) | In-memory candidate records |
 | [unit-converter.vilok](../examples/unit-converter.vilok) | Stable | Decimal and percentage-style conversion |
+| [recipe-scaling.vilok](../examples/recipe-scaling.vilok) | Stable | Serving ratios, validation and decimal ingredient quantities |
 | [restaurant-billing.vilok](../examples/restaurant-billing.vilok) | Stable | Subtotal, tax and total |
 | [room-paint-calculator.vilok](../examples/room-paint-calculator.vilok) | Stable | Explicit units, decimal arithmetic, rounding and paint quantity calculation |
 | [word-frequency.vilok](../examples/word-frequency.vilok) | Candidate ([decisions](decisions.md)) | Splitting and counting list values |
 | [todo-list.vilok](../examples/todo-list.vilok) | Candidate ([decisions](decisions.md)) | Adding, replacing and removing list items |
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
+
+### Try the recipe scaling example
+
+Run `vilok run examples/recipe-scaling.vilok`. Enter two positive whole
+numbers: the original serving count and the desired serving count.
+The fictional original quantities are 250 g flour, 375 mL milk and 12.5 g
+sugar. Each quantity is multiplied by the desired serving count, divided
+by the original count, then rounded to two decimal places.
+
+Sample input (one answer per line):
+
+```text
+4
+6
+```
+
+Result (after the serving prompts):
+
+```text
+Scaled fictional ingredients:
+Flour (g): 375
+Milk (mL): 562.5
+Sugar (g): 18.75
+```
+
+Try `3` and `2` instead for fractional quantities. If either count is zero
+or negative, the example prints a validation message without dividing.
+These quantities are fictional arithmetic fixtures, not a tested recipe.
 
 ### Additional approved source examples
 
