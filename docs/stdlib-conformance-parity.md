@@ -1,23 +1,16 @@
-# Standard Library Conformance, Parity & Shared-Budget Harness (Proposal)
+# Standard-library conformance and host parity (#227)
 
-> **Status:** Proposal-only design doc and conformance harness (Part of #214, Part of #227, extending #71 and #155). Keep #227 open until full native/WASM parity fixtures are in place.
+The native CLI and the real playground WASM worker run the same source, via [the parity runner](../scripts/check-parity.py) and [fixture manifest](../tests/parity/fixtures.json). Use the [setup and reproduction steps](parity-testing.md). The six standalone `.vilok` files next to the manifest complement the existing examples. For a successful standalone run, result text must match the expected output exactly on each host; the worker's UI status is not program output. Negative cases require the same diagnostic fragments and reject forbidden effects.
 
-## Reused Existing Prototypes
+| Fixture | What it checks |
+| --- | --- |
+| stdlib_csv_json_quoted_unicode | JSON-encoded Unicode and commas inside a quoted CSV cell; repeated encode/decode; typed Number/boolean columns; result independence. |
+| stdlib_exact_division_bounds | One-third, negative sixths and ten-place half ties; signed endpoints; recoverable overflow and divide by zero. |
+| stdlib_text_units_repeated | Scalar indexing and slice, exact kg↔g conversions through the registered text and units families. |
+| stdlib_malformed_structured_inputs | Bad CSV header and malformed JSON recover; the original input table survives unchanged. |
+| stdlib_reject_wrong_kind | A library type error stops checking before any output. |
+| stdlib_cumulative_work_stop | Individually valid repeated pattern matches exhaust the shared run budget; neither the catch arm nor the statement after it executes. |
 
-Rather than reimplementing library helpers, `src/stdlib_conformance_prototype.rs` wires directly into:
-- `src/json_prototype.rs` (`parse_json`, `format_json`, `JsonVal`, `JsonError`)
-- `src/csv_prototype.rs` (`decode_csv`, `encode_csv`, `CsvSchema`, `CsvLimits`)
-- `src/date_prototype.rs` (`CalendarDate`)
-- `src/resource_accounting_prototype.rs` (`ResourceAccountant`, `ResourceLimits`, `ResourceErrorKind`)
+On Windows the real Chrome worker and native CLI passed all 43 fixtures. This is not a claim about browsers or platforms not exercised. The existing unknown-function fixture still rejects unregistered host capabilities before execution. No syntax, budget, runtime or permissions were changed.
 
-## Coverage
-
-- **JSON round trips:** `parse_json` -> `format_json` -> `parse_json` including multi-byte UTF-8 (`नमस्ते`) and malformed input rejection.
-- **CSV round trips:** Re-exported `decode_csv` / `encode_csv` conformance surface.
-- **Date boundaries:** `CalendarDate::parse_iso`, leap-year validation (`2024-02-29` vs `2026-02-29`), and `days_between`.
-- **Cumulative accounting:** `ResourceAccountant::charge_work` across repeated calls failing atomically with uncatchable errors.
-
-## Native vs. Real Browser Worker Parity Status
-
-- **Native Rust tests:** Verified locally via `cargo test --locked --test stdlib_conformance_prototype` and `cargo test --locked`
-- **Real browser worker checks:** **Not executed** in this isolated pure-Rust PR (no JS/TS added).
+Cargo also runs isolated regressions through `cargo test --locked --test stdlib_conformance_prototype`: raw JSON, multiline CSV containing doubled quotes and Unicode, encode/decode byte boundaries, leap-day/year-end date arithmetic, and cumulative accounting. Calendar dates are still **prototype-only**; they were not exercised through nonexistent public browser syntax.

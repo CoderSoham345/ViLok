@@ -1,0 +1,16 @@
+show 1 / 3
+show -1 / 6
+show 0.0000000001 / 2
+show -0.0000000001 / 2
+show -9223372036854775808
+show 9223372036854775807
+try
+    show 9223372036854775807 + 1
+otherwise
+    show "overflow"
+end try
+try
+    show 1 / 0
+otherwise
+    show "division by zero"
+end try
