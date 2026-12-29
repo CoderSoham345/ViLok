@@ -5,7 +5,7 @@ mod collections_ranges_surface_prototype;
 
 use collections_ranges_surface_prototype::{
     BoundKind, BoundedRange, PairLimits, RangeLimits, SharedBudget, SurfaceErrorKind, TypedList,
-    ValueKind, enumerate_list, range_descriptor_len, zip_lists,
+    ValueKind, charge_operation, enumerate_list, range_descriptor_len, zip_lists,
 };
 
 #[test]
@@ -51,4 +51,15 @@ fn reuses_range_and_list_pair_prototypes_with_cumulative_budget() {
     assert!(e.is_uncatchable());
     assert_eq!(b.used_items, 4);
     assert_eq!(b.used_steps, 5);
+}
+
+#[test]
+fn charge_operation_accounts_items_and_steps() {
+    let mut b = SharedBudget::new(4, 3);
+    charge_operation(2, 1, &mut b).unwrap();
+    assert_eq!(b.remaining_items(), 2);
+    assert_eq!(b.remaining_steps(), 2);
+    assert!(charge_operation(3, 1, &mut b).unwrap_err().is_uncatchable());
+    assert_eq!(b.remaining_items(), 2);
+    assert_eq!(b.remaining_steps(), 2);
 }

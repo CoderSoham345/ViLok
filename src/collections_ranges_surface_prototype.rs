@@ -89,3 +89,12 @@ pub fn range_descriptor_len(
     budget.charge(0, 1)?;
     Ok(r.len())
 }
+
+/// Charges both item allocations and step work atomically against the shared budget.
+pub fn charge_operation(
+    items: usize,
+    steps: usize,
+    budget: &mut SharedBudget,
+) -> Result<(), SurfaceError> {
+    budget.charge(items, steps)
+}
