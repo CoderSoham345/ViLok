@@ -83,44 +83,76 @@ fn push_checked(out: &mut String, s: &str, max_output_bytes: usize) -> Result<()
     Ok(())
 }
 
-fn format_decimal(scaled: i128, scale: u32, precision: Option<u32>) -> Result<String, FormatError> {
+fn format_decimal(
+    scaled: i128,
+    scale: u32,
+    precision: Option<u32>,
+    max_output_bytes: usize,
+) -> Result<String, FormatError> {
     let neg = scaled < 0;
     let mut mag = scaled.unsigned_abs();
     let target = precision.unwrap_or(scale);
-    let mut s_scale = scale;
-    while s_scale < target {
-        mag = mag.checked_mul(10).ok_or_else(|| {
+    if target > scale {
+        let diff = target - scale;
+        let factor = 10u128.checked_pow(diff).ok_or_else(|| {
             FormatError::new(
                 FormatErrorKind::InvalidPrecision,
                 "decimal precision overflow",
             )
         })?;
-        s_scale += 1;
-    }
-    while s_scale > target {
-        let rem = mag % 10;
-        mag /= 10;
-        if rem >= 5 {
-            mag = mag.checked_add(1).ok_or_else(|| {
+        mag = mag.checked_mul(factor).ok_or_else(|| {
+            FormatError::new(
+                FormatErrorKind::InvalidPrecision,
+                "decimal precision overflow",
+            )
+        })?;
+    } else if scale > target {
+        let diff = scale - target;
+        let divisor = 10u128.checked_pow(diff).ok_or_else(|| {
+            FormatError::new(
+                FormatErrorKind::InvalidPrecision,
+                "decimal precision overflow",
+            )
+        })?;
+        let q = mag / divisor;
+        let r = mag % divisor;
+        mag = if r.checked_mul(2).is_some_and(|d| d >= divisor) {
+            q.checked_add(1).ok_or_else(|| {
                 FormatError::new(
                     FormatErrorKind::InvalidPrecision,
                     "decimal rounding overflow",
                 )
-            })?;
-        }
-        s_scale -= 1;
+            })?
+        } else {
+            q
+        };
     }
     let digits = mag.to_string();
-    let body = if target == 0 {
-        digits
+    let t = target as usize;
+    let int_len = if digits.len() > t {
+        digits.len() - t
     } else {
-        let t = target as usize;
-        if digits.len() <= t {
-            format!("0.{}{}", "0".repeat(t - digits.len()), digits)
-        } else {
-            let split = digits.len() - t;
-            format!("{}.{}", &digits[..split], &digits[split..])
-        }
+        1
+    };
+    let sign_len = usize::from(neg && mag != 0);
+    let dot_len = usize::from(t > 0);
+    let need = sign_len
+        .saturating_add(int_len)
+        .saturating_add(dot_len)
+        .saturating_add(t);
+    if need > max_output_bytes {
+        return Err(FormatError::new(
+            FormatErrorKind::OutputLimitExceeded,
+            format!("output exceeded max_output_bytes ({max_output_bytes})"),
+        ));
+    }
+    let body = if t == 0 {
+        digits
+    } else if digits.len() <= t {
+        format!("0.{}{}", "0".repeat(t - digits.len()), digits)
+    } else {
+        let split = digits.len() - t;
+        format!("{}.{}", &digits[..split], &digits[split..])
     };
     Ok(if neg && mag != 0 {
         format!("-{body}")
@@ -239,7 +271,7 @@ pub fn format_unified(
                     FormatValue::Int(n) => n.to_string(),
                     FormatValue::Bool(b) => b.to_string(),
                     FormatValue::Decimal { scaled, scale } => {
-                        format_decimal(*scaled, *scale, None)?
+                        format_decimal(*scaled, *scale, None, limits.max_output_bytes)?
                     }
                 },
                 Some(s) if s.starts_with('<') || s.starts_with('>') || s.starts_with('^') => {
@@ -268,7 +300,7 @@ pub fn format_unified(
                         FormatValue::Int(n) => n.to_string(),
                         FormatValue::Bool(b) => b.to_string(),
                         FormatValue::Decimal { scaled, scale } => {
-                            format_decimal(*scaled, *scale, None)?
+                            format_decimal(*scaled, *scale, None, limits.max_output_bytes)?
                         }
                     };
                     apply_align(base, align, width)
@@ -276,10 +308,15 @@ pub fn format_unified(
                 Some(s) => {
                     if let Ok(prec) = s.parse::<u32>() {
                         match val {
-                            FormatValue::Decimal { scaled, scale } => {
-                                format_decimal(*scaled, *scale, Some(prec))?
+                            FormatValue::Decimal { scaled, scale } => format_decimal(
+                                *scaled,
+                                *scale,
+                                Some(prec),
+                                limits.max_output_bytes,
+                            )?,
+                            FormatValue::Int(n) => {
+                                format_decimal(*n, 0, Some(prec), limits.max_output_bytes)?
                             }
-                            FormatValue::Int(n) => format_decimal(*n, 0, Some(prec))?,
                             _ => {
                                 return Err(FormatError::new(
                                     FormatErrorKind::TypeMismatch,

@@ -179,3 +179,41 @@ fn enforces_preallocation_limits_atomically() {
     assert_eq!(e_step.kind, FormatErrorKind::StepLimitExceeded);
     assert!(e_step.is_uncatchable());
 }
+
+#[test]
+fn rounds_once_ties_away_from_zero_across_places() {
+    let vals = BTreeMap::from([
+        (
+            "a".into(),
+            FormatValue::Decimal {
+                scaled: 145,
+                scale: 2,
+            },
+        ),
+        (
+            "b".into(),
+            FormatValue::Decimal {
+                scaled: -145,
+                scale: 2,
+            },
+        ),
+        (
+            "c".into(),
+            FormatValue::Decimal {
+                scaled: 12349,
+                scale: 4,
+            },
+        ),
+    ]);
+    assert_eq!(
+        format_unified(
+            "{{a:0}}|{{b:0}}|{{a:1}}|{{c:2}}|{{c:3}}",
+            &vals,
+            false,
+            false,
+            lim()
+        )
+        .unwrap(),
+        "1|-1|1.5|1.23|1.235"
+    );
+}
