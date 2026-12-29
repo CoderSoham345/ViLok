@@ -1,0 +1,22 @@
+set room_length_m to 4.5
+set room_width_m to 3.2
+set wall_height_m to 2.8
+set openings_area_m2 to 4.0
+set coats to 2
+set coverage_m2_per_l to 10.0
+
+set perimeter_m to 2 * (room_length_m + room_width_m)
+set gross_wall_area_m2 to perimeter_m * wall_height_m
+set paintable_area_m2 to gross_wall_area_m2 - openings_area_m2
+set total_area_m2 to paintable_area_m2 * coats
+set paint_needed_l to total_area_m2 / coverage_m2_per_l
+set paint_rounded_l to round paint_needed_l to 2 places
+
+show "Room dimensions (m):" with room_length_m
+show "Room width (m):" with room_width_m
+show "Wall height (m):" with wall_height_m
+show "Door and window allowance (m2):" with openings_area_m2
+show "Paintable wall area (m2):" with paintable_area_m2
+show "Total area for 2 coats (m2):" with total_area_m2
+show "Paint coverage (m2/L):" with coverage_m2_per_l
+show "Paint needed (L):" with paint_rounded_l
