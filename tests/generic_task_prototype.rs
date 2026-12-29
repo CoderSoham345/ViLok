@@ -216,3 +216,65 @@ fn preserves_acyclic_rules_and_enforces_limits_atomically() {
     assert_eq!(e_step.kind, GenericErrorKind::StepLimitExceeded);
     assert!(e_step.is_uncatchable());
 }
+
+#[test]
+fn validates_explicit_bindings_and_resulting_collection_depth() {
+    let id = GenericTaskSig {
+        name: "id".into(),
+        type_params: vec!["T".into()],
+        params: vec![TypeExpr::Var("T".into())],
+        ret: TypeExpr::Var("T".into()),
+        calls: vec![],
+    };
+    let mut ok_exp = BTreeMap::new();
+    ok_exp.insert("T".into(), TypeExpr::Text);
+    assert_eq!(
+        instantiate_call(&id, &[TypeExpr::Text], &ok_exp, 0, lim()).unwrap(),
+        TypeExpr::Text
+    );
+    let mut unknown = BTreeMap::new();
+    unknown.insert("U".into(), TypeExpr::Int);
+    assert_eq!(
+        instantiate_call(&id, &[TypeExpr::Int], &unknown, 0, lim())
+            .unwrap_err()
+            .kind,
+        GenericErrorKind::UndeclaredTypeVar
+    );
+    let mut unresolved = BTreeMap::new();
+    unresolved.insert(
+        "T".into(),
+        TypeExpr::List(Box::new(TypeExpr::Var("T".into()))),
+    );
+    assert_eq!(
+        instantiate_call(&id, &[TypeExpr::Int], &unresolved, 0, lim())
+            .unwrap_err()
+            .kind,
+        GenericErrorKind::UndeclaredTypeVar
+    );
+    let wrap = GenericTaskSig {
+        name: "wrap".into(),
+        type_params: vec!["T".into()],
+        params: vec![TypeExpr::List(Box::new(TypeExpr::Var("T".into())))],
+        ret: TypeExpr::List(Box::new(TypeExpr::List(Box::new(TypeExpr::Var(
+            "T".into(),
+        ))))),
+        calls: vec![],
+    };
+    let mut deep_exp = BTreeMap::new();
+    deep_exp.insert("T".into(), TypeExpr::List(Box::new(TypeExpr::Int)));
+    let err = instantiate_call(
+        &wrap,
+        &[TypeExpr::List(Box::new(TypeExpr::List(Box::new(
+            TypeExpr::Int,
+        ))))],
+        &deep_exp,
+        0,
+        GenericLimits {
+            max_collection_depth: 2,
+            ..lim()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.kind, GenericErrorKind::DepthLimitExceeded);
+    assert!(err.is_uncatchable());
+}

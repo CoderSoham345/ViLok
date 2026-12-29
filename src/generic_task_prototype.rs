@@ -292,10 +292,27 @@ pub fn instantiate_call(
             ),
         ));
     }
-    let mut bindings = explicit.clone();
+    let declared: BTreeSet<&str> = sig.type_params.iter().map(|s| s.as_str()).collect();
+    let empty_vars: BTreeSet<&str> = BTreeSet::new();
     let mut steps = 0usize;
+    for (k, v) in explicit {
+        if !declared.contains(k.as_str()) {
+            return Err(GenericError::new(
+                GenericErrorKind::UndeclaredTypeVar,
+                format!("explicit binding uses undeclared type parameter {k}"),
+            ));
+        }
+        check_type(v, &empty_vars, 0, limits, &mut steps)?;
+    }
+    let mut bindings = explicit.clone();
     for (p, a) in sig.params.iter().zip(args.iter()) {
         unify(p, a, &mut bindings, limits, &mut steps)?;
     }
-    substitute(&sig.ret, &bindings)
+    for p in &sig.params {
+        let inst_arg = substitute(p, &bindings)?;
+        check_type(&inst_arg, &empty_vars, 0, limits, &mut steps)?;
+    }
+    let inst_ret = substitute(&sig.ret, &bindings)?;
+    check_type(&inst_ret, &empty_vars, 0, limits, &mut steps)?;
+    Ok(inst_ret)
 }
