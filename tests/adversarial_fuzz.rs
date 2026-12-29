@@ -9,11 +9,15 @@
 use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 use std::{env, fs, thread};
 
 use vilok::budget::{self, Budgets};
 use vilok::engine;
 use vilok::web::play::{self, PLAYGROUND_OUTPUT_LIMIT, PLAYGROUND_OUTPUT_LIMIT_MESSAGE};
+
+/// Name of the threads that run single cases; their panics are expected.
+const CASE_THREAD: &str = "vilok-fuzz-case";
 
 /// The default stack of a `wasm32-unknown-unknown` program, which is where the
 /// browser worker runs the engine. Release builds must fit inside it.
@@ -169,7 +173,7 @@ fn execute(source: &str, answers: &[u8], budgets: &Budgets) -> Result<Outcome, S
     let answers = answers.to_vec();
     let budgets = budgets.clone();
     let worker = thread::Builder::new()
-        .name("vilok-fuzz-case".into())
+        .name(CASE_THREAD.into())
         .stack_size(case_stack())
         .spawn(move || {
             panic::catch_unwind(AssertUnwindSafe(|| {
@@ -203,26 +207,28 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 
 /// Keeps panic messages from flooding the log while a case is caught. The
 /// invariant failure printed afterwards names the seed, case and reproducer.
+///
+/// Tests run in parallel, so the hook is installed once for the whole test
+/// binary and never swapped back: it hides only panics on fuzz-case threads and
+/// passes every other panic to the hook that was there before.
 fn quiet_panics<T>(body: impl FnOnce() -> T) -> T {
-    let previous = panic::take_hook();
-    panic::set_hook(Box::new(|info| {
-        if thread::current().name() != Some("vilok-fuzz-case") {
-            eprintln!("{info}");
-        }
-    }));
-    let result = panic::catch_unwind(AssertUnwindSafe(body));
-    panic::set_hook(previous);
-    match result {
-        Ok(value) => value,
-        Err(payload) => panic::resume_unwind(payload),
-    }
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            if thread::current().name() != Some(CASE_THREAD) {
+                previous(info);
+            }
+        }));
+    });
+    body()
 }
 
 /// Saves a failing case to the temporary folder and stops the test with
 /// everything needed to replay it.
 fn report(strategy: &str, case: usize, source: &str, answers: &[u8], problem: &str) -> ! {
     let dir = env::temp_dir();
-    let stem = format!("vilok-fuzz-{strategy}-{:x}-{case}", seed());
+    let stem = format!("vilok-fuzz-{strategy}-{}-{case}", seed());
     let source_path = dir.join(format!("{stem}.vilok"));
     let answers_path = dir.join(format!("{stem}.answers"));
     let _ = fs::write(&source_path, source);
@@ -741,7 +747,7 @@ fn compare_hosts(source: &str, answers: &str) -> Result<Option<String>, String> 
     let source = source.to_owned();
     let answers = answers.to_owned();
     let worker = thread::Builder::new()
-        .name("vilok-fuzz-case".into())
+        .name(CASE_THREAD.into())
         .stack_size(case_stack())
         .spawn(move || {
             panic::catch_unwind(AssertUnwindSafe(|| {
