@@ -14,11 +14,17 @@
 //!
 //! # Comparison & Sortedness Semantics
 //!
-//! - **Exact numeric (`ExactDecimal`)**: Base-10 exact comparison after scale
-//!   alignment (e.g., `1.5` equals `1.50`, and `-0` equals `0`). Scale alignment
-//!   uses checked `i128` multiplication and reports `ArithmeticOverflow` on overflow.
+//! - **Exact numeric (`vilok::decimal::Decimal`)**: Reuses ViLok's canonical
+//!   exact base-10 representation and `Ord` comparison (`Decimal::cmp`), enforcing
+//!   ViLok's supported scale (`<= 18` decimal places, `MAX_SCALE`) and magnitude
+//!   bounds (`[-9223372036854775808, 9223372036854775808)`).
 //! - **Text (`String` / `str`)**: Exact, case-sensitive Unicode scalar / UTF-8
 //!   lexicographical order (`str::cmp`), with no implicit Unicode normalization.
+//! - **Work-budget accounting**: Work is charged *before* every comparison
+//!   (sortedness checks, lower-bound search, final equality check, and
+//!   upper-bound search). Numeric comparisons charge `1 + |a.scale - b.scale|`
+//!   for decimal scale alignment; text comparisons charge `1 + min(a.len, b.len)`
+//!   for byte comparison work.
 //! - **Explicit sortedness contract**: Inputs must be sorted in non-decreasing
 //!   (ascending) order (`item[i - 1] <= item[i]`). Sortedness is validated upfront
 //!   under the shared step budget so unsorted inputs always fail deterministically
@@ -29,57 +35,7 @@
 
 use std::cmp::Ordering;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExactDecimal {
-    pub unscaled: i128,
-    pub scale: u32,
-}
-
-impl ExactDecimal {
-    pub const fn new(unscaled: i128, scale: u32) -> Self {
-        Self { unscaled, scale }
-    }
-
-    pub fn normalize(mut self) -> Self {
-        if self.unscaled == 0 {
-            self.scale = 0;
-            return self;
-        }
-        while self.scale > 0 && self.unscaled % 10 == 0 {
-            self.unscaled /= 10;
-            self.scale -= 1;
-        }
-        self
-    }
-
-    pub fn cmp_exact(self, other: Self) -> Result<Ordering, SearchError> {
-        let a = self.normalize();
-        let b = other.normalize();
-        let (mut x, mut sx) = (a.unscaled, a.scale);
-        let (mut y, mut sy) = (b.unscaled, b.scale);
-        while sx < sy {
-            x = x.checked_mul(10).ok_or_else(|| {
-                SearchError::new(
-                    SearchErrorKind::ArithmeticOverflow,
-                    "decimal alignment overflow",
-                    None,
-                )
-            })?;
-            sx += 1;
-        }
-        while sy < sx {
-            y = y.checked_mul(10).ok_or_else(|| {
-                SearchError::new(
-                    SearchErrorKind::ArithmeticOverflow,
-                    "decimal alignment overflow",
-                    None,
-                )
-            })?;
-            sy += 1;
-        }
-        Ok(x.cmp(&y))
-    }
-}
+pub use vilok::decimal::{Decimal, DecimalError, MAX_SCALE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
@@ -89,7 +45,7 @@ pub enum ValueKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypedSortedList {
-    Numbers(Vec<ExactDecimal>),
+    Numbers(Vec<Decimal>),
     Texts(Vec<String>),
 }
 
@@ -115,7 +71,7 @@ impl TypedSortedList {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchTarget<'a> {
-    Number(ExactDecimal),
+    Number(Decimal),
     Text(&'a str),
 }
 
@@ -192,32 +148,46 @@ pub enum SearchOutcome {
     },
 }
 
-fn tick_step(steps: &mut usize, max_steps: usize) -> Result<(), SearchError> {
-    *steps = steps.checked_add(1).ok_or_else(|| {
+fn decimal_cmp_work(a: Decimal, b: Decimal) -> usize {
+    1usize.saturating_add(usize::from(a.scale().abs_diff(b.scale())))
+}
+
+fn text_cmp_work(a: &str, b: &str) -> usize {
+    1usize.saturating_add(a.len().min(b.len()))
+}
+
+fn charge_work(steps: &mut usize, max_steps: usize, work: usize) -> Result<(), SearchError> {
+    let next = steps.checked_add(work).ok_or_else(|| {
         SearchError::new(
             SearchErrorKind::StepLimitExceeded,
-            "search step counter overflow",
+            "search work counter overflow",
             None,
         )
     })?;
-    if *steps > max_steps {
+    if next > max_steps {
         return Err(SearchError::new(
             SearchErrorKind::StepLimitExceeded,
             format!("search exceeded max_steps ({max_steps})"),
             None,
         ));
     }
+    *steps = next;
     Ok(())
 }
 
-fn search_slice<T, F>(
+fn search_slice<T, FI, FT, WI, WT>(
     items: &[T],
     limits: SearchLimits,
-    mut cmp_items: F,
-    mut cmp_target: impl FnMut(&T) -> Result<Ordering, SearchError>,
-) -> Result<SearchOutcome, SearchError>
+    mut cmp_items: FI,
+    mut item_work: WI,
+    mut cmp_target: FT,
+    mut target_work: WT,
+) -> Result<(SearchOutcome, usize), SearchError>
 where
-    F: FnMut(&T, &T) -> Result<Ordering, SearchError>,
+    FI: FnMut(&T, &T) -> Ordering,
+    FT: FnMut(&T) -> Ordering,
+    WI: FnMut(&T, &T) -> usize,
+    WT: FnMut(&T) -> usize,
 {
     if items.len() > limits.max_items {
         return Err(SearchError::new(
@@ -235,8 +205,12 @@ where
 
     // Validate the explicit sortedness contract upfront (non-decreasing order).
     for idx in 1..items.len() {
-        tick_step(&mut steps, limits.max_steps)?;
-        if cmp_items(&items[idx - 1], &items[idx])? == Ordering::Greater {
+        charge_work(
+            &mut steps,
+            limits.max_steps,
+            item_work(&items[idx - 1], &items[idx]),
+        )?;
+        if cmp_items(&items[idx - 1], &items[idx]) == Ordering::Greater {
             let one_based = idx.checked_add(1).ok_or_else(|| {
                 SearchError::new(
                     SearchErrorKind::ArithmeticOverflow,
@@ -255,18 +229,21 @@ where
     }
 
     if items.is_empty() {
-        return Ok(SearchOutcome::NotFound {
-            insertion_position: 1,
-        });
+        return Ok((
+            SearchOutcome::NotFound {
+                insertion_position: 1,
+            },
+            steps,
+        ));
     }
 
     // Lower bound: first index where items[idx] >= target.
     let mut low = 0usize;
     let mut high = items.len();
     while low < high {
-        tick_step(&mut steps, limits.max_steps)?;
         let mid = low + (high - low) / 2;
-        if cmp_target(&items[mid])? == Ordering::Less {
+        charge_work(&mut steps, limits.max_steps, target_work(&items[mid]))?;
+        if cmp_target(&items[mid]) == Ordering::Less {
             low = mid + 1;
         } else {
             high = mid;
@@ -274,10 +251,7 @@ where
     }
     let lower = low;
 
-    if lower == items.len() || cmp_target(&items[lower])? != Ordering::Equal {
-        if lower < items.len() {
-            tick_step(&mut steps, limits.max_steps)?;
-        }
+    if lower == items.len() {
         let insertion_position = lower.checked_add(1).ok_or_else(|| {
             SearchError::new(
                 SearchErrorKind::ArithmeticOverflow,
@@ -285,17 +259,29 @@ where
                 None,
             )
         })?;
-        return Ok(SearchOutcome::NotFound { insertion_position });
+        return Ok((SearchOutcome::NotFound { insertion_position }, steps));
     }
-    tick_step(&mut steps, limits.max_steps)?;
+
+    // Charge work before the final equality check at `lower`.
+    charge_work(&mut steps, limits.max_steps, target_work(&items[lower]))?;
+    if cmp_target(&items[lower]) != Ordering::Equal {
+        let insertion_position = lower.checked_add(1).ok_or_else(|| {
+            SearchError::new(
+                SearchErrorKind::ArithmeticOverflow,
+                "insertion position overflow",
+                None,
+            )
+        })?;
+        return Ok((SearchOutcome::NotFound { insertion_position }, steps));
+    }
 
     // Upper bound: first index where items[idx] > target.
     let mut u_low = lower + 1;
     let mut u_high = items.len();
     while u_low < u_high {
-        tick_step(&mut steps, limits.max_steps)?;
         let mid = u_low + (u_high - u_low) / 2;
-        if cmp_target(&items[mid])? != Ordering::Greater {
+        charge_work(&mut steps, limits.max_steps, target_work(&items[mid]))?;
+        if cmp_target(&items[mid]) != Ordering::Greater {
             u_low = mid + 1;
         } else {
             u_high = mid;
@@ -313,30 +299,37 @@ where
     let last_position = upper_exclusive;
     let count = upper_exclusive - lower;
 
-    Ok(SearchOutcome::Found(SearchMatch {
-        first_position,
-        last_position,
-        count,
-    }))
+    Ok((
+        SearchOutcome::Found(SearchMatch {
+            first_position,
+            last_position,
+            count,
+        }),
+        steps,
+    ))
 }
 
-pub fn search_sorted(
+pub fn search_sorted_with_work(
     list: &TypedSortedList,
     target: SearchTarget<'_>,
     limits: SearchLimits,
-) -> Result<SearchOutcome, SearchError> {
+) -> Result<(SearchOutcome, usize), SearchError> {
     match (list, target) {
         (TypedSortedList::Numbers(items), SearchTarget::Number(needle)) => search_slice(
             items,
             limits,
-            |a, b| a.cmp_exact(*b),
-            |item| item.cmp_exact(needle),
+            |a, b| a.cmp(b),
+            |a, b| decimal_cmp_work(*a, *b),
+            |item| item.cmp(&needle),
+            |item| decimal_cmp_work(*item, needle),
         ),
         (TypedSortedList::Texts(items), SearchTarget::Text(needle)) => search_slice(
             items,
             limits,
-            |a, b| Ok(a.as_str().cmp(b.as_str())),
-            |item| Ok(item.as_str().cmp(needle)),
+            |a, b| a.as_str().cmp(b.as_str()),
+            |a, b| text_cmp_work(a.as_str(), b.as_str()),
+            |item| item.as_str().cmp(needle),
+            |item| text_cmp_work(item.as_str(), needle),
         ),
         (list, target) => Err(SearchError::new(
             SearchErrorKind::TypeMismatch,
@@ -348,4 +341,12 @@ pub fn search_sorted(
             None,
         )),
     }
+}
+
+pub fn search_sorted(
+    list: &TypedSortedList,
+    target: SearchTarget<'_>,
+    limits: SearchLimits,
+) -> Result<SearchOutcome, SearchError> {
+    search_sorted_with_work(list, target, limits).map(|(outcome, _)| outcome)
 }
