@@ -1,6 +1,6 @@
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Seek, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -348,4 +348,88 @@ fn ai_quickstart_error_example_is_verified_and_correctable() {
     let output = invoke("run", script.path(), b"");
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("Good morning"));
+}
+
+/// Runs one command with a file as its input. Returns the result and how many
+/// bytes of that file the command read.
+fn invoke_with_input_file(command: &str, script: &ScriptFile, input: &[u8]) -> (Output, u64) {
+    let input = ScriptFile::new(input);
+    let mut file = fs::File::open(input.path()).unwrap();
+    // The clone shares its read position with `file`, so reads by the command show here.
+    let output = Command::new(env!("CARGO_BIN_EXE_vilok"))
+        .arg(command)
+        .arg(script.path())
+        .stdin(file.try_clone().unwrap())
+        .output()
+        .unwrap();
+    (output, file.stream_position().unwrap())
+}
+
+/// Asserts that neither checking command runs the program, then runs it and
+/// returns that result. Each test must show the run doing what the check did not.
+fn check_without_running_then_run(source: &str, input: &[u8]) -> (Output, u64) {
+    let script = ScriptFile::new(source.as_bytes());
+    for (command, expected) in [
+        ("check", "Check passed. No steps ran.\n"),
+        ("diagnostics", "{\"diagnostics\":[],\"passed\":true}\n"),
+    ] {
+        let (output, bytes_read) = invoke_with_input_file(command, &script, input);
+        assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        assert!(output.stderr.is_empty(), "{command}: {output:?}");
+        assert_eq!(bytes_read, 0, "{command} read the program's input");
+    }
+    invoke_with_input_file("run", &script, input)
+}
+
+#[test]
+fn check_does_not_show_output_from_main_steps_or_tasks() {
+    let (run, _) = check_without_running_then_run(
+        "show \"main step\"\ndo announce\ntask announce\nshow \"task step\"\nend task\n",
+        b"",
+    );
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(run.stdout, b"main step\ntask step\n");
+}
+
+#[test]
+fn check_does_not_prompt_or_read_answers() {
+    let answers = b"Ada\n";
+    let (run, bytes_read) =
+        check_without_running_then_run("ask for text as name\nshow \"Hello\" with name\n", answers);
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(run.stdout, b"name: Hello Ada\n");
+    assert_eq!(bytes_read, answers.len() as u64);
+}
+
+#[test]
+fn check_does_not_enter_an_endless_loop() {
+    let (run, _) = check_without_running_then_run(
+        "set going to yes\nrepeat while going is yes\nset going to yes\nend repeat\n",
+        b"",
+    );
+    assert_eq!(run.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("one million steps"), "{stderr}");
+}
+
+#[test]
+fn check_does_not_trigger_runtime_errors() {
+    for (source, message) in [
+        (
+            "show \"before\"\nset people to 0\nset share to 30 / people\nshow \"after\"\n",
+            "Line 3: You cannot divide by zero.",
+        ),
+        (
+            "show \"before\"\nset scores to list of 4, 6\nshow item 3 of scores\nshow \"after\"\n",
+            "Line 3:",
+        ),
+    ] {
+        let (run, _) = check_without_running_then_run(source, b"");
+        assert_eq!(run.status.code(), Some(1));
+        assert_eq!(run.stdout, b"before\n");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(stderr.contains("Steps completed: 2."), "{stderr}");
+    }
 }
