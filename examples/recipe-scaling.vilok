@@ -1,0 +1,22 @@
+note Scale fictional ingredient quantities for any positive serving counts.
+show "Original recipe servings?"
+ask for a number as original_servings
+show "Desired servings?"
+ask for a number as desired_servings
+
+if original_servings is at most 0 or desired_servings is at most 0
+    show "Both serving counts must be positive."
+otherwise
+    set original_flour_grams to 250
+    set original_milk_ml to 375
+    set original_sugar_grams to 12.5
+
+    set flour_grams to round ((original_flour_grams * desired_servings) / original_servings) to 2 places
+    set milk_ml to round ((original_milk_ml * desired_servings) / original_servings) to 2 places
+    set sugar_grams to round ((original_sugar_grams * desired_servings) / original_servings) to 2 places
+
+    show "Scaled fictional ingredients:"
+    show "Flour (g):" with flour_grams
+    show "Milk (mL):" with milk_ml
+    show "Sugar (g):" with sugar_grams
+end if

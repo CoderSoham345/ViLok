@@ -11,6 +11,7 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 
 | Document | What it covers |
 | --- | --- |
+| [Isolated test blocks](assertions.md) | Candidate assertion suite with fresh test-local state |
 | [Language consistency](language-consistency.md) | Where today's wording and earlier proposals disagree, and fixes |
 | [Input sizes](input-limits.md) | Configurable budgets, UTF-8 and oversized answers |
 | [Threat model](threat-model.md) | Assets, trust boundaries, enforced limits and path safety before file commands |
@@ -36,6 +37,7 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | [Control composition](control-composition.md) | Candidate repeat-while, constants, task composition and procedures |
 | [Next language package](next-language-package.md) | Constants, ranges, lists of records, `repeat while`, optional values and modules |
 | [Desktop apps](desktop-apps.md) | Windows, boxes, buttons, `when` |
+| [Schedule interval merging](interval-merge.md) | Isolated half-open date/time interval union proposal |
 | [AI generation rules](ai-generation-rules.md) | Rules, common mistakes and evaluation tasks for AI-written ViLok |
 | [Roadmap](language-roadmap.md) | Feature scores and build order |
 | [Decisions needed](decisions-needed.md) | Questions and recorded outcomes |
