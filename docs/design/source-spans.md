@@ -76,7 +76,7 @@ None of these are made here. Each needs Sajid's decision.
    end if
    ```
 
-4. Name the task's line in a recursive-task error. It always says line 1, which may be blank or unrelated.
+4. Name the task's line when the checker refuses value-returning tasks that call each other. That message always says line 1, which may be blank or unrelated. (Tasks run with `do` are different: the checker accepts them, and the call-depth error at run time names a real line.)
 
 The prototype maps the line it is given, so items 3 and 4 point at the wrong statement until the checker changes.
 
