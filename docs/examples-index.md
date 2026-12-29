@@ -35,10 +35,12 @@ interpreter but not yet approved as stable language behavior.
 | [contact-list.vilok](../examples/contact-list.vilok) | Candidate ([decisions](decisions.md)) | In-memory candidate records |
 | [unit-converter.vilok](../examples/unit-converter.vilok) | Stable | Decimal and percentage-style conversion |
 | [restaurant-billing.vilok](../examples/restaurant-billing.vilok) | Stable | Subtotal, tax and total |
+| [room-paint-calculator.vilok](../examples/room-paint-calculator.vilok) | Stable | Explicit units, decimal arithmetic, rounding and paint quantity calculation |
 | [word-frequency.vilok](../examples/word-frequency.vilok) | Candidate ([decisions](decisions.md)) | Splitting and counting list values |
 | [todo-list.vilok](../examples/todo-list.vilok) | Candidate ([decisions](decisions.md)) | Adding, replacing and removing list items |
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
+
 ### Additional approved source examples
 
 - [Fixed arrays and matrices](design/fixed-collections-preview.vilok) — exact shape, scalar reads and writes.
