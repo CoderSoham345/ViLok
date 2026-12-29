@@ -142,9 +142,6 @@ show "remove_failed"
 end try
 set amount to value of key "tea" in prices
 show amount"#;
-        assert_eq!(
-            run(source).unwrap(),
-            "replace_failed\nremove_failed\n120\n"
-        );
+        assert_eq!(run(source).unwrap(), "replace_failed\nremove_failed\n120\n");
     }
 }
