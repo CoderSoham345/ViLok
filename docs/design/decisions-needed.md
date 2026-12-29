@@ -131,7 +131,7 @@ stabilizing the syntax, decide:
 
 The draft keeps the approved rule that one expression cannot mix `and` and
 `or`, and short-circuits both operators. See
-[data-model.md](data-model.md#yes-no-values-and-expressions-open-proposal).
+[data-model.md](data-model.md#yesno-values-and-expressions-open-proposal).
 
 ### Explicit scalar type declarations (open)
 

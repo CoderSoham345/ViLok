@@ -60,7 +60,7 @@ Use the [ViLok board](https://github.com/users/sazid63/projects/2/views/1) and l
 - The remaining version 1 wording, including site and secret permissions, file types and windows. The original [command draft](https://claude.ai/artifact/8jsLoR9ZGT3yhFmfWFFcMq) and four proposed programs are separate from this preview. The original draft files were stored in the Claude project under vilok-v1.
 - Whether the file type check should be `if kind of photo is "picture"`.
 - Whether general boolean literal and expression rules beyond the approved yes/no conditional and filter forms, bare checks such as `if ready`, or boolean list/record values become stable. The draft implementation is documented in
-  [data-model.md](design/data-model.md#yes-no-values-and-expressions-open-proposal).
+  [data-model.md](design/data-model.md#yesno-values-and-expressions-open-proposal).
 - Whether additional scalar type annotations beyond the approved forms, or collection and record annotations, should become stable.
 - Explicit empty-list construction remains undecided, as do language questions 11 and 13 to 15 in [decisions-needed.md](design/decisions-needed.md). Questions 1 to 7 are built as 0.3. Questions 8, 9, 10's initial list slice and 12 are decided in [decisions.md](decisions.md).
 - Whether to bump the package version from 0.2.0 to 0.3 and publish a release.
@@ -71,7 +71,7 @@ Check [open PRs](https://github.com/sazid63/ViLok/pulls) and the latest session 
 
 ## Next
 
-- Review the yes/no syntax and semantics in [data-model.md](design/data-model.md#yes-no-values-and-expressions-open-proposal) before treating it as stable.
+- Review the yes/no syntax and semantics in [data-model.md](design/data-model.md#yesno-values-and-expressions-open-proposal) before treating it as stable.
 - Measure the [input budget test profile](design/input-limits.md) before choosing runner defaults. No fixed language-wide input size was adopted.
 - Before release, verify that the [license text](../LICENSE) and Cargo metadata are included in release packages. Follow the [release checklist](release-checklist.md).
 - Try the quiz and shopping program with first-time users. Check whether they can change the question and fix a mistake using the error message.

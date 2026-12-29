@@ -2,7 +2,7 @@
 
 **Status: proposal plus an experimental internal module.** The `try` /
 `otherwise` feature is not approved. Sajid's open question 11 in
-[decisions-needed.md](decisions-needed.md#11-handling-a-failure) and the
+[decisions-needed.md](decisions-needed.md#11-handling-a-failure-decided) and the
 proposal in [error-handling.md](error-handling.md) remain proposals. The new
 module in [`src/failure.rs`](../../src/failure.rs) and
 [`src/failure/tests.rs`](../../src/failure/tests.rs) do **not** change the
