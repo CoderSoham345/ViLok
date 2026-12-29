@@ -126,7 +126,7 @@ pub fn range_len(r: RangeDesc) -> Result<u128, CollectionError> {
         if r.start >= r.end_exclusive {
             return Ok(0);
         }
-        let span = (r.end_exclusive as i128)
+        let span = r.end_exclusive
             .checked_sub(r.start)
             .ok_or_else(|| {
                 CollectionError::new(CollectionErrorKind::InvalidBounds, "range span overflow")
