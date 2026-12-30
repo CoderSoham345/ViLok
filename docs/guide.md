@@ -200,17 +200,47 @@ end repeat
 
 ```text
 ask for text as photo
-show "Letters:" with length of photo
+show "Length:" with length of photo
 if lowercase of photo ends with ".jpg"
     show uppercase of photo with "is a picture."
 end if
 ```
 
-`length of` counts the letters in text (or the items in a list). Check text with `contains`, `starts with` and `ends with`; capital letters matter, so use `lowercase of` or `uppercase of` on both sides to ignore them. Accented letters count as one letter each.
+`length of` counts Unicode scalar values in text (or the items in a list), not bytes or visual characters. A scalar value is one Unicode code point other than a surrogate. A visual character (grapheme cluster) can contain more than one scalar value. Check text with `contains`, `starts with` and `ends with`; capital letters matter, so use `lowercase of` or `uppercase of` on both sides to ignore them.
 
-Tidy and take apart text the same way: `trimmed answer` drops spaces at both ends, `replace every "cat" with "dog" in story` changes all matches, `split row at ","` and `split sentence at spaces` make a list, `words joined by ", "` makes text again, and `letter 1 of name` or `letters 2 through 4 of name` pick letters, counting from 1. A letter number past the end is an error, and `try` can catch it.
+Tidy and take apart text the same way: `trimmed answer` drops spaces at both ends, `replace every "cat" with "dog" in story` changes all matches, `split row at ","` and `split sentence at spaces` make a list, `words joined by ", "` makes text again, and `letter 1 of name` or `letters 2 through 4 of name` pick Unicode scalar values, counting from 1. Both ends of a range are included. A position below 1 or past the end, or a range with its start after its end, is an error that `try` can catch.
 
-Candidate text search is also executable: `position of "World" in message` returns the one-based Unicode character position, or `0` when not found; `count "l" in message` counts non-overlapping matches. Matching is exact, and an empty search text causes a catchable error. This wording is not yet approved.
+### Count and index Unicode text
+
+Save this example as `unicode.vilok` in UTF-8 and run `cargo run -- run unicode.vilok`. The first `é` is one precomposed scalar (U+00E9); the second `é` is `e` (U+0065) followed by a combining acute accent (U+0301). They may look alike, but ViLok does not normalize either spelling.
+
+```text
+set composed to "é"
+set decomposed to "é"
+set smile to "😀"
+set thumbs to "👍🏽"
+show length of composed
+show length of decomposed
+show length of smile
+show length of thumbs
+show letter 1 of decomposed
+if letter 2 of decomposed is "́"
+    show "The second scalar is the accent."
+end if
+show letters 1 through 2 of decomposed
+show letter 1 of smile
+show letter 1 of thumbs
+show letters 1 through 2 of thumbs
+try
+    show letter 3 of decomposed
+otherwise
+    show "Out of range."
+end try
+```
+
+The four lengths printed are `1`, `2`, `1`, and `2`. The decomposed text prints `e`, then the message confirming the accent, then `é` (both scalars together). The smile is one scalar even though it takes four UTF-8 bytes. The thumbs-up with skin tone may appear as one emoji, but it contains two scalars (U+1F44D and U+1F3FD): its first position gives `👍`, and its range 1 through 2 gives `👍🏽`. Finally, requesting a third scalar from the two-scalar decomposed text prints `Out of range.` via `otherwise`.
+
+Candidate text search is also executable: `position of "World" in message` returns the one-based Unicode scalar-value position, or `0` when not found; `count "l" in message` counts non-overlapping matches. Matching is exact, and an empty search text causes a catchable error. This wording is not yet approved.
 
 ## Skip a failed step
 

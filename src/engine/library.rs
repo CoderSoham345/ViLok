@@ -2,14 +2,25 @@ use super::*;
 
 // Closed, versioned catalog. Names and signatures are Rust code, never
 // registrations supplied by a program. There is no symbol/module loading.
-pub(super) const VERSION: &str = "1.0.0";
+pub(super) const VERSION: &str = if EXTENDED { "1.1.0-candidate" } else { "1.0.0" };
+
+/// The candidate 1.1.0 entries (`math.*`, `stats.*` and the added `text.*`
+/// functions) are compiled and unit-tested in every build, but a program can
+/// only name them when the host opts in with `candidate-library-extended`.
+const EXTENDED: bool = cfg!(feature = "candidate-library-extended");
 
 pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
     match name.split_once('.')?.0 {
-        "text" => library_text::signature(name),
+        "text" => library_text::signature(name).or_else(|| {
+            EXTENDED
+                .then(|| library_text_extra::signature(name))
+                .flatten()
+        }),
         "json" => library_json::signature(name),
         "csv" => library_csv::signature(name),
         "units" => library_units::signature(name),
+        "math" if EXTENDED => library_math::signature(name),
+        "stats" if EXTENDED => library_stats::signature(name),
         _ => None,
     }
 }
@@ -44,7 +55,12 @@ pub(super) fn call(
         args.push(value);
     }
     let value = match name.split_once('.').map(|(prefix, _)| prefix) {
-        Some("text") => library_text::call(name, args, value_limit, budget),
+        Some("text") if library_text::signature(name).is_some() => {
+            library_text::call(name, args, value_limit, budget)
+        }
+        Some("text") => library_text_extra::call(name, args, value_limit, budget),
+        Some("math") => library_math::call(name, args, budget),
+        Some("stats") => library_stats::call(name, args, budget),
         Some("json") => library_json::call(name, args, value_limit, budget),
         Some("csv") => library_csv::call(name, args, value_limit, budget),
         Some("units") => library_units::call(name, args, value_limit, budget),

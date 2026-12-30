@@ -154,6 +154,14 @@ impl BoundedSet {
         self.items.is_empty()
     }
 
+    pub fn max_items(&self) -> usize {
+        self.max_items
+    }
+
+    pub fn max_text_len(&self) -> usize {
+        self.max_text_len
+    }
+
     pub fn contains(&self, value: &SetValue) -> Result<bool, String> {
         self.check_kind(value)?;
         let norm = value.canonicalize()?;
@@ -275,6 +283,8 @@ mod tests {
     #[test]
     fn rejects_text_length_cap_mixed_kinds_and_budgets_atomically() {
         let mut capped = BoundedSet::with_budgets(SetKind::Text, 4, 5);
+        assert_eq!(capped.max_items(), 4);
+        assert_eq!(capped.max_text_len(), 5);
         assert!(capped.add(SetValue::Text("hello".into())).unwrap());
         let before_cap = capped.clone();
         assert!(capped.add(SetValue::Text("toolong".into())).is_err());

@@ -14,7 +14,6 @@ pub mod pattern_match_prototype;
 pub mod permission;
 pub mod queue_prototype;
 pub mod record;
-pub mod set_algebra_prototype;
 pub mod set_prototype;
 pub mod table_prototype;
 pub mod task;

@@ -1,0 +1,3 @@
+note expect check error: is a number, so it cannot be a name
+set total to 0
+set 0.5 to total

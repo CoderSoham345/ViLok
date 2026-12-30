@@ -1,7 +1,7 @@
 //! Isolated, safe-Rust bounded algebra for ordered scalar sets (#269).
 //! Zero external dependencies, zero unsafe, no I/O, no new public syntax.
 
-use crate::set_prototype::BoundedSet;
+use vilok::set_prototype::BoundedSet;
 
 fn check_compatible(lhs: &BoundedSet, rhs: &BoundedSet) -> Result<(), String> {
     if lhs.kind() != rhs.kind() {
@@ -15,10 +15,10 @@ fn check_compatible(lhs: &BoundedSet, rhs: &BoundedSet) -> Result<(), String> {
 }
 
 /// Return a new ordered set containing all unique elements from `lhs` followed by `rhs`.
-/// Preserves `lhs` insertion order, then `rhs` insertion order, and enforces `lhs.limits()`.
+/// Preserves `lhs` insertion order, then `rhs` insertion order, and enforces `lhs`'s budgets.
 pub fn union(lhs: &BoundedSet, rhs: &BoundedSet) -> Result<BoundedSet, String> {
     check_compatible(lhs, rhs)?;
-    let mut out = BoundedSet::new(lhs.kind());
+    let mut out = BoundedSet::with_budgets(lhs.kind(), lhs.max_items(), lhs.max_text_len());
     for item in lhs.items() {
         out.add(item.clone())?;
     }
@@ -32,7 +32,7 @@ pub fn union(lhs: &BoundedSet, rhs: &BoundedSet) -> Result<BoundedSet, String> {
 /// preserving `lhs` insertion order.
 pub fn intersection(lhs: &BoundedSet, rhs: &BoundedSet) -> Result<BoundedSet, String> {
     check_compatible(lhs, rhs)?;
-    let mut out = BoundedSet::new(lhs.kind());
+    let mut out = BoundedSet::with_budgets(lhs.kind(), lhs.max_items(), lhs.max_text_len());
     for item in lhs.items() {
         if rhs.contains(item)? {
             out.add(item.clone())?;
@@ -45,7 +45,7 @@ pub fn intersection(lhs: &BoundedSet, rhs: &BoundedSet) -> Result<BoundedSet, St
 /// preserving `lhs` insertion order.
 pub fn difference(lhs: &BoundedSet, rhs: &BoundedSet) -> Result<BoundedSet, String> {
     check_compatible(lhs, rhs)?;
-    let mut out = BoundedSet::new(lhs.kind());
+    let mut out = BoundedSet::with_budgets(lhs.kind(), lhs.max_items(), lhs.max_text_len());
     for item in lhs.items() {
         if !rhs.contains(item)? {
             out.add(item.clone())?;

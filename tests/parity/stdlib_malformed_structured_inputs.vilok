@@ -1,0 +1,15 @@
+set schema to table
+    column item as text
+end table
+add row "intact" to schema
+try
+    set wrong to library csv.parse using "wrong_header", schema
+otherwise
+    show "bad csv"
+end try
+try
+    set bad to library json.parse_number_list using "[oops"
+otherwise
+    show "bad json"
+end try
+show cell item of row 1 of schema

@@ -1,0 +1,45 @@
+note Candidate catalog 1.1.0: exact math, list statistics and more text helpers.
+note Build or run with: cargo run --features candidate-library-extended -- run docs/design/library-extension-source.vilok
+set price to 18.75
+set rounded_down to library math.floor using price
+show rounded_down
+set rounded_up to library math.ceiling using price
+show rounded_up
+set area to library math.power using 1.5, 2
+show area
+set side to library math.square_root using 2, 4
+show side
+set hands to library math.combinations using 52, 5
+show hands
+set podium to library math.permutations using 8, 3
+show podium
+
+set scores to list of 72, 85, 90, 85, 61, 100
+set total to library stats.sum using scores
+show total
+set average to library stats.mean using scores
+show average
+set lowest to library stats.minimum using scores
+show lowest
+set spread to library stats.variance using scores
+show spread
+set deviation to library math.square_root using spread, 2
+show deviation
+
+set parts to library text.split using "tea,milk,sugar", ","
+show length of parts
+set shopping to library text.join using parts, " + "
+show shopping
+set flipped to library text.reverse using "stressed"
+show flipped
+set dots to library text.replace using "a.b.c", ".", " / "
+show dots
+set hits to library text.count using "banana", "an"
+show hits
+set line to library text.repeat using "=-", 5
+show line
+try
+    set bad to library math.square_root using -4, 2
+otherwise
+    show "no real square root"
+end try
