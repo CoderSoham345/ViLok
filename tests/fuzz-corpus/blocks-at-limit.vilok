@@ -1,0 +1,68 @@
+note expect output: 1
+set a to 0
+repeat 1 times
+    repeat 1 times
+        repeat 1 times
+            repeat 1 times
+                repeat 1 times
+                    repeat 1 times
+                        repeat 1 times
+                            repeat 1 times
+                                repeat 1 times
+                                    repeat 1 times
+                                        repeat 1 times
+                                            repeat 1 times
+                                                repeat 1 times
+                                                    repeat 1 times
+                                                        repeat 1 times
+                                                            repeat 1 times
+                                                                repeat 1 times
+                                                                    repeat 1 times
+                                                                        repeat 1 times
+                                                                            repeat 1 times
+                                                                                repeat 1 times
+                                                                                    repeat 1 times
+                                                                                        repeat 1 times
+                                                                                            repeat 1 times
+                                                                                                repeat 1 times
+                                                                                                    repeat 1 times
+                                                                                                        repeat 1 times
+                                                                                                            repeat 1 times
+                                                                                                                repeat 1 times
+                                                                                                                    repeat 1 times
+                                                                                                                        repeat 1 times
+                                                                                                                            repeat 1 times
+                                                                                                                                set a to a + 1
+                                                                                                                            end repeat
+                                                                                                                        end repeat
+                                                                                                                    end repeat
+                                                                                                                end repeat
+                                                                                                            end repeat
+                                                                                                        end repeat
+                                                                                                    end repeat
+                                                                                                end repeat
+                                                                                            end repeat
+                                                                                        end repeat
+                                                                                    end repeat
+                                                                                end repeat
+                                                                            end repeat
+                                                                        end repeat
+                                                                    end repeat
+                                                                end repeat
+                                                            end repeat
+                                                        end repeat
+                                                    end repeat
+                                                end repeat
+                                            end repeat
+                                        end repeat
+                                    end repeat
+                                end repeat
+                            end repeat
+                        end repeat
+                    end repeat
+                end repeat
+            end repeat
+        end repeat
+    end repeat
+end repeat
+show a

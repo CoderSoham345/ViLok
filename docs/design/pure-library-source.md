@@ -127,3 +127,7 @@ The [runnable combined example](pure-library-source.vilok) covers text,
 quantity scaling, typed JSON dictionary round-trip, and independent CSV
 tables. Prototype and source-level tests document the other shapes and
 negative cases.
+
+A candidate [catalog 1.1.0 extension](library-extension.md) adds exact math,
+list statistics and more text functions behind the opt-in
+`candidate-library-extended` feature. It does not change this catalog.

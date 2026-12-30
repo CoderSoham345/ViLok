@@ -70,6 +70,8 @@ The next safety step is the permission model in `src/permission.rs`. It is teste
 | Huge answer | A 2 MB line typed at a prompt | Bounded reader stops near the per-answer limit; no partial value is stored; later steps do not run; the rest of the stream is not drained |
 | CRLF and EOF answers | `12345\r\n` or a final line without `\n` | One LF or CRLF is excluded from the per-answer content limit; a final answer without a newline is accepted; EOF with no answer stops clearly |
 | Malformed or excessive source | Unmatched quote, mixed `+` and `*` without brackets, 33 nested blocks or brackets, oversized number | Check rejects before any step runs. Long flat expressions and conditions are valid in 0.3, but source size, one million steps and output budgets still bound them |
+| Crafted source crashes the checker or runner | A mutated program reaches an unhandled case, or a run differs from the last one | Seeded [adversarial fuzz tests](../fuzzing.md) run on every `cargo test`: no panic, no budget escape, the same result twice, and output cut cleanly. Past findings are replayed from `tests/fuzz-corpus` |
+| Deep nesting exhausts the stack | 16 nested task calls, each with 32 nested blocks and 32 levels of brackets | Parser block and bracket limits, a 16-call task depth limit and recursive tasks refused by the checker. Release builds of the fuzz suite run the deepest allowed program on a 1 MiB stack, the WebAssembly default |
 | Negative repeat | `repeat -1 times` | Check accepts signed numbers in 0.3; the runner stops before the body with a clear error |
 | Answer size counted in characters | 32,768 copies of `é` | Raw UTF-8 bytes are counted; 65,536 bytes fit, one more byte fails |
 | Retries and blanks bypass the total | Invalid numbers or empty lines repeated | Every raw byte, line ending, blank answer and retry counts in the per-run total |
@@ -123,7 +125,7 @@ Supported by the host budget layer (defaults are a measured test profile, not la
 Design for later, not yet enforced as separate budgets:
 
 - **Lists and total memory:** single joined text values are bounded now. Lists, records and the sum of all live values will still need a total-memory budget.
-- **Module recursion and call depth:** there are no tasks or module imports yet. Loaded modules and recursive calls will need depth and total-module budgets rather than relying on the OS stack.
+- **Module recursion and call depth:** recursive tasks are refused by the checker, task calls stop at 16 levels and a program defines at most 64 tasks. These are engine constants, not host budgets. Module imports do not exist yet; loaded modules will still need depth and total-module budgets rather than relying on the OS stack.
 - **Wall-clock time:** only the step count and output budget bound work. A timer with predictable checks is still needed for hosts that need a deadline.
 - **Parser memory:** measured 1 MiB of many short lines used about 25 MiB peak working set because the parser stores steps. Parser memory and output growth need their own review before choosing those defaults.
 - **Browser worker cancellation:** the existing Stop button terminates the worker; the worker still loads answers as a batch, not live terminal input.

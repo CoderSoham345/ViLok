@@ -9,7 +9,6 @@ pub mod failure;
 pub mod json_prototype;
 pub mod list;
 pub mod matrix_prototype;
-pub mod matrix_row_col_prototype;
 pub mod nested_collection_prototype;
 pub mod pattern_match_prototype;
 pub mod permission;

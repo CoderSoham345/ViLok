@@ -1,0 +1,9 @@
+# Exact fractions (#148, proposal only)
+
+Candidate: `set ratio to fraction of 1 over 3`; `show decimal of ratio to 12 places`. No public grammar, Number changes, new dependencies or implicit conversions. Fractions can store 1/3 exactly. Keeping that value as a fraction is different from explicitly requesting the rounded Number 0.333333333333.
+
+Canonical signed i64 numerator and positive i64 denominator; reduce by the greatest common divisor before checking stored ranges. Zero is always 0/1. Both sign normalization and reduction of i64::MIN happen in i128. An irreducible denominator of 2^63 is not representable. The host may further cap the canonical magnitude of either component and the requested conversion places. Every arithmetic operation rechecks both operands under the current limits.
+
+Addition and subtraction scale by the least common denominator. Multiplication and division cross-reduce before multiplying. i128 intermediates suffice: the absolute sum of two products of i64 numerator and positive i64 denominator is strictly below 2^127. Comparison uses i128 cross-products; canonical representation makes equality structural. Zero denominators/divisors and out-of-range results are errors. Operations are immutable and atomic; host limits are termination, not recoverable data failures.
+
+Conversion accepts 0–18 places, up to the host cap. Scale the absolute numerator in u128, divide once, and round ties away from zero. Build an ordinary Number only after this single rounding, using its public parser and range. No binary floats or intermediate ten-place quotients. For example −1/8 at two places becomes −0.13. Resource costs do not scale with user-controlled digit strings: both input components have fixed widths, Euclid uses bounded fixed-word operations, and decimal formatting has a fixed maximum length.

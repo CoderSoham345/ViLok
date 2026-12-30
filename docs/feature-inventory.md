@@ -58,6 +58,7 @@ Compatibility: `count from ... to ... as place` remains accepted by the approved
 | Text padding | `padded left/right text to width` |
 | Diagnostics JSON | `vilok diagnostics file.vilok` |
 | Condition candidates | `otherwise if`, `is between`, `is empty` |
+| Library catalog 1.1.0 | 24 candidate `math.*`, `stats.*` and extra `text.*` calls; opt-in `candidate-library-extended` feature ([details](design/library-extension.md)) |
 | Type inspection | `type of value`; static checks `is a number`, `is text`, `is a boolean/list/record` |
 
 The forms in this table run in the shared interpreter, but they must remain

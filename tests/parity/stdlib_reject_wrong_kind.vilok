@@ -1,0 +1,2 @@
+show "SHOULD NOT PRINT"
+show library text.length using 10

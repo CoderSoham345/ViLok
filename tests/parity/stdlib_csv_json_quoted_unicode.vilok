@@ -1,0 +1,18 @@
+set words to list of "ঢাকা,茶"
+set label to library json.format_text_list using words
+set sales to table
+    column item as text
+    column amount as number
+    column paid as boolean
+end table
+add row label, 12.50, yes to sales
+set encoded to library csv.format using sales
+set restored to library csv.parse using encoded, sales
+show cell item of row 1 of restored
+show cell amount of row 1 of restored
+show cell paid of row 1 of restored
+set again to library csv.format using restored
+set restored_again to library csv.parse using again, sales
+show cell item of row 1 of restored_again
+set cell amount of row 1 of restored_again to 99
+show cell amount of row 1 of sales

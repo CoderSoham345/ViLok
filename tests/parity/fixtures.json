@@ -345,6 +345,66 @@
     "expected_contains": [
       "wrong kind\nyes"
     ]
+  },
+  {
+    "name": "stdlib_csv_json_quoted_unicode",
+    "source_file": "stdlib_csv_json_quoted_unicode.vilok",
+    "mode": "run",
+    "stdin": "",
+    "expected_ok": true,
+    "expected_stdout": "[\"ঢাকা,茶\"]\n12.5\nyes\n[\"ঢাকা,茶\"]\n12.5"
+  },
+  {
+    "name": "stdlib_exact_division_bounds",
+    "source_file": "stdlib_exact_division_bounds.vilok",
+    "mode": "run",
+    "stdin": "",
+    "expected_ok": true,
+    "expected_stdout": "0.3333333333\n-0.1666666667\n0.0000000001\n-0.0000000001\n-9223372036854775808\n9223372036854775807\noverflow\ndivision by zero"
+  },
+  {
+    "name": "stdlib_text_units_repeated",
+    "source_file": "stdlib_text_units_repeated.vilok",
+    "mode": "run",
+    "stdin": "",
+    "expected_ok": true,
+    "expected_stdout": "茶\n2\n2.5\n2500"
+  },
+  {
+    "name": "stdlib_malformed_structured_inputs",
+    "source_file": "stdlib_malformed_structured_inputs.vilok",
+    "mode": "run",
+    "stdin": "",
+    "expected_ok": true,
+    "expected_stdout": "bad csv\nbad json\nintact"
+  },
+  {
+    "name": "stdlib_reject_wrong_kind",
+    "source_file": "stdlib_reject_wrong_kind.vilok",
+    "mode": "check",
+    "stdin": "",
+    "expected_ok": false,
+    "expected_contains": [
+      "needs text, not a number",
+      "No steps ran"
+    ],
+    "expected_absent": [
+      "SHOULD NOT PRINT"
+    ]
+  },
+  {
+    "name": "stdlib_cumulative_work_stop",
+    "source_file": "stdlib_cumulative_work_stop.vilok",
+    "mode": "run",
+    "stdin": "",
+    "expected_ok": false,
+    "expected_contains": [
+      "Line 5:",
+      "list steps"
+    ],
+    "expected_absent": [
+      "RECOVERED",
+      "COMPLETED"
+    ]
   }
-
 ]

@@ -1,0 +1,9 @@
+# Typed table inner join (#120, proposal only)
+
+Candidate: `set combined to rows of orders joined with customers matching customer_id to id`. Both keys are explicit. This prototype takes the typed in-memory Table from #103 and borrows both inputs immutably. It introduces no syntax, SQL interface, I/O, or optional values. It complements grouping (#104) and projection (#105) without requiring either operation at runtime.
+
+Match only identical scalar kinds: ordinary Number compares numeric value (2 equals 2.00), text compares exact UTF-8 bytes without trimming or normalization, and flags compare directly. Unknown keys, incompatible types, numeric keys outside Number range, and duplicate output names fail even if no matches exist. Keep all left columns and all right columns except the matching key; reject other collisions rather than renaming silently. Left-major, right-minor input order determines ties. Unmatched rows drop, including when either input is empty. Outer joins are deferred pending #82.
+
+Example: left (2,A),(1,B),(2,C),(4,D); right (1,x),(2,y),(2,z). Result pairs: (A,y),(A,z),(B,x),(C,y),(C,z). A duplicate on each side yields the full product, never a first-match shortcut.
+
+The host supplies TableBudget for inputs and derived table plus a maximum output cell count. First validate both tables and keys, then count matches, payload bytes (schema and cells), and row×column slots before allocating the result. Borrowed keys per input and the two nested scans are bounded by input rows and cumulative work. Matching text charges by compared length. The second scan materializes only the verified result, and final Table validation charges the same work counter. Failures produce no result or input changes. Limits refer to logical bytes and cells, not exact resident allocator bytes; process-level hard memory ceilings require host enforcement. Limit failures must terminate, not become recoverable language errors.

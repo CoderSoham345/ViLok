@@ -13,3 +13,5 @@ Fixtures cover exact decimals, Unicode text, lists, records, loops, nested word 
 The additional approved-source fixtures exercise fixed arrays/matrices, immutable nested values and explicit BigDecimal together, reject mixed numeric kinds and wrong leaf kinds, and check matrix bounds recovery. Run the parity harness with the default build.
 
 The runner prints fixture names and both host outputs on a mismatch and exits nonzero. Run the ordinary Rust test suite separately. A green parity run does not by itself approve candidate syntax or publish a website.
+
+Library conformance fixtures under `tests/parity/*.vilok` are registered by `source_file` in the same manifest. Successful new fixtures compare the complete program output on both hosts via `expected_stdout`, excluding UI banners. Negative fixtures use diagnostic fragments and `expected_absent` to rule out effects such as a catch arm executing after a resource stop. See the [coverage map and limitations](stdlib-conformance-parity.md).

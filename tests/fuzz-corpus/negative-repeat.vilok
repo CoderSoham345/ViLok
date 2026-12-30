@@ -1,0 +1,9 @@
+note expect output: before\nrefused
+show "before"
+try
+    repeat -1 times
+        show "never"
+    end repeat
+otherwise
+    show "refused"
+end try
