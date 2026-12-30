@@ -84,6 +84,16 @@ fn discover_examples(examples_dir: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 #[test]
+fn measurement_conversion_example_runs() {
+    let output = run("measurement-conversion.vilok", b"");
+    assert_success(&output);
+    assert_eq!(
+        text(&output.stdout),
+        "Converted length: 250\nUnit: cm\n"
+    );
+}
+
+#[test]
 fn candidate_score_report_combines_core_syntax_without_modifying_the_input() {
     let output = run("candidate-score-report.vilok", b"");
     assert_success(&output);
