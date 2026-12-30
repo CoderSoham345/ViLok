@@ -41,7 +41,6 @@ interpreter but not yet approved as stable language behavior.
 | [todo-list.vilok](../examples/todo-list.vilok) | Candidate ([decisions](decisions.md)) | Adding, replacing and removing list items |
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
-
 | [stock-count.vilok](../examples/stock-count.vilok) | Stable | Typed number dictionary, key replacement, insertion order and missing-key handling |
 
 ### Try the recipe scaling example
