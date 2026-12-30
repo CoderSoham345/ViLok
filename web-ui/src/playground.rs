@@ -59,12 +59,31 @@ impl Drop for WorkerHandle {
         self.worker.terminate();
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkerState {
+    Loading,
+    Ready,
+    Running,
+    Stopped,
+    Error,
+}
+impl WorkerState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Loading => "loading",
+            Self::Ready => "ready",
+            Self::Running => "running",
+            Self::Stopped => "stopped",
+            Self::Error => "error",
+        }
+    }
+}
 struct State {
     worker: Option<WorkerHandle>,
     generation: u32,
     request: u32,
     active: Option<u32>,
-    ready: bool,
+    worker_state: WorkerState,
     current: Program,
     dirty: bool,
     error_line: Option<usize>,
@@ -79,7 +98,7 @@ impl State {
             generation: 0,
             request: 0,
             active: None,
-            ready: false,
+            worker_state: WorkerState::Loading,
             current: Program::Example(&content::EXAMPLES[0]),
             dirty: false,
             error_line: None,
@@ -93,11 +112,13 @@ thread_local! {static STATE:RefCell<State>=RefCell::new(State::new());}
 fn current() -> Program {
     STATE.with(|s| s.borrow().current)
 }
-fn set_status(t: &str, err: bool) {
+fn set_status(t: &str, state: WorkerState) {
     text("engineStatus", t);
-    let _ = get("engineStatus").style().set_property(
+    let el = get("engineStatus");
+    attr(&el, "data-state", state.as_str());
+    let _ = el.style().set_property(
         "color",
-        if err {
+        if state == WorkerState::Error {
             "var(--danger)"
         } else {
             "var(--accent)"
@@ -105,32 +126,41 @@ fn set_status(t: &str, err: bool) {
     );
 }
 fn update_controls() {
-    let (running, ready) = STATE.with(|s| {
-        let s = s.borrow();
-        (s.active.is_some(), s.ready)
-    });
-    button("checkBtn").set_disabled(running || !ready);
-    button("runBtn").set_disabled(running || !ready);
+    let state = STATE.with(|s| s.borrow().worker_state);
+    let ready = state == WorkerState::Ready;
+    let running = state == WorkerState::Running;
+    let error = state == WorkerState::Error;
+    button("checkBtn").set_disabled(!ready);
+    button("runBtn").set_disabled(!ready);
     button("stopBtn").set_disabled(!running);
+    let retry = button("retryBtn");
+    retry.set_hidden(!error);
+    retry.set_disabled(!error);
 }
 fn spawn_worker() {
     let generation = STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.worker.take();
         s.generation = s.generation.wrapping_add(1);
-        s.ready = false;
+        s.worker_state = WorkerState::Loading;
         s.active = None;
         s.generation
     });
     update_controls();
-    set_status("Loading WebAssembly.", false);
+    set_status("Loading WebAssembly…", WorkerState::Loading);
     let opts = WorkerOptions::new();
     opts.set_type(WorkerType::Module);
     let worker = match Worker::new_with_options("./src/ui-worker.js", &opts) {
         Ok(w) => w,
         Err(_) => {
-            set_status("Engine error", true);
-            term("term-error", "Could not start WebAssembly worker.", None);
+            STATE.with(|s| s.borrow_mut().worker_state = WorkerState::Error);
+            update_controls();
+            set_status("Worker error — click Retry", WorkerState::Error);
+            term(
+                "term-error",
+                "Could not start WebAssembly worker. Click Retry to try again.",
+                None,
+            );
             return;
         }
     };
@@ -147,13 +177,13 @@ fn spawn_worker() {
         STATE.with(|s| {
             let mut s = s.borrow_mut();
             s.active = None;
-            s.ready = false;
+            s.worker_state = WorkerState::Error;
         });
         update_controls();
-        set_status("Engine error", true);
+        set_status("Worker error — click Retry", WorkerState::Error);
         term(
             "term-error",
-            &format!("Worker error: {}", e.message()),
+            &format!("Worker error: {} Click Retry to restart.", e.message()),
             None,
         );
     });
@@ -172,15 +202,20 @@ fn handle_message(data: JsValue) {
     let ok = boolean(&data, "ok");
     let msg = string(&data, "message");
     if action == "init" {
-        STATE.with(|s| s.borrow_mut().ready = ok);
+        let next_state = if ok {
+            WorkerState::Ready
+        } else {
+            WorkerState::Error
+        };
+        STATE.with(|s| s.borrow_mut().worker_state = next_state);
         update_controls();
         set_status(
             if ok {
                 "Rust/WASM ready"
             } else {
-                "WASM failed to load"
+                "WASM failed to load — click Retry"
             },
-            !ok,
+            next_state,
         );
         if !ok {
             term("term-error", &msg, None);
@@ -191,8 +226,13 @@ fn handle_message(data: JsValue) {
     if id.is_none() || id != STATE.with(|s| s.borrow().active) {
         return;
     }
-    STATE.with(|s| s.borrow_mut().active = None);
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.active = None;
+        s.worker_state = WorkerState::Ready;
+    });
     update_controls();
+    set_status("Rust/WASM ready", WorkerState::Ready);
     let output = string(&data, "output");
     if action == "run" && !output.is_empty() {
         term(
@@ -255,12 +295,13 @@ fn clear_output() {
 fn run_action(action: &str) {
     let request = STATE.with(|s| {
         let mut s = s.borrow_mut();
-        if !s.ready || s.active.is_some() {
+        if s.worker_state != WorkerState::Ready || s.active.is_some() {
             return None;
         }
         s.request = s.request.wrapping_add(1);
         let id = s.request;
         s.active = Some(id);
+        s.worker_state = WorkerState::Running;
         Some(id)
     });
     let Some(id) = request else {
@@ -276,15 +317,28 @@ fn run_action(action: &str) {
     let (source, input) = match source_result.and_then(|s| input_result.map(|i| (s, i))) {
         Ok(v) => v,
         Err(message) => {
-            STATE.with(|s| s.borrow_mut().active = None);
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.active = None;
+                s.worker_state = WorkerState::Ready;
+            });
             clear_output();
             update_controls();
+            set_status("Rust/WASM ready", WorkerState::Ready);
             term("term-error", message, None);
             return;
         }
     };
     clear_output();
     update_controls();
+    set_status(
+        if action == "check" {
+            "Checking…"
+        } else {
+            "Running…"
+        },
+        WorkerState::Running,
+    );
     if action == "run" && !input.trim().is_empty() {
         term("term-input", &format!("Input lines:\n{input}"), None);
     }
@@ -309,9 +363,18 @@ fn run_action(action: &str) {
             .is_some_and(|w| w.worker.post_message(&data).is_ok())
     });
     if !posted {
-        STATE.with(|s| s.borrow_mut().active = None);
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            s.active = None;
+            s.worker_state = WorkerState::Error;
+        });
         update_controls();
-        term("term-error", "Could not send program to worker.", None);
+        set_status("Worker error — click Retry", WorkerState::Error);
+        term(
+            "term-error",
+            "Could not send program to worker. Click Retry to restart.",
+            None,
+        );
     }
     if window()
         .match_media("(max-width: 960px)")
@@ -326,6 +389,8 @@ fn stop() {
     if STATE.with(|s| s.borrow().active.is_none()) {
         return;
     }
+    STATE.with(|s| s.borrow_mut().worker_state = WorkerState::Stopped);
+    set_status("Stopped — restarting worker…", WorkerState::Stopped);
     spawn_worker();
     term(
         "term-status",
@@ -765,6 +830,7 @@ fn wire() {
     event_id("checkBtn", "click", |_| run_action("check"));
     event_id("runBtn", "click", |_| run_action("run"));
     event_id("stopBtn", "click", |_| stop());
+    event_id("retryBtn", "click", |_| spawn_worker());
     event_id("exampleSelect", "change", |_| {
         let id = select("exampleSelect").value();
         if !content::EXAMPLES
