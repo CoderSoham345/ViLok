@@ -1,6 +1,6 @@
 # Pure Local-Text Tokenizer (Proposal)
 
-Part of #ISSUE_NUM.
+Part of #272.
 
 ## Goal
 Propose a pure, deterministic tokenizer for local text that returns token categories and **one-based Unicode scalar (`char`) spans** for:
@@ -8,6 +8,8 @@ Propose a pure, deterministic tokenizer for local text that returns token catego
 - `Number` (Unicode numeric characters, `char::is_numeric`)
 - `Whitespace` (Unicode whitespace characters, `char::is_whitespace`)
 - `Punctuation` (all other Unicode scalar values, exact match)
+
+Classification is strictly by **Unicode scalar (`char`)**, not grapheme clusters or human-language word boundaries: combining marks and symbols can be classified separately from their base letters.
 
 ## Coordination
 - Coordinates with **#221** (pure Unicode text and matching library surface) and **#193** (bounded in-memory line splitting and joining helper) rather than reimplementing their helpers.

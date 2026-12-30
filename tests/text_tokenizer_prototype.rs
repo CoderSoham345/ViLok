@@ -100,3 +100,26 @@ fn enforces_scalar_and_token_budgets_atomically() {
         Err(TokenizerError::TokenBudgetExceeded { limit: 3 })
     );
 }
+
+#[test]
+fn decomposed_combining_mark_preserves_scalar_spans_and_exact_reconstruction() {
+    let input = "e\u{0301}";
+    let tokens = tokenize(input, TokenizerBudget::default()).unwrap();
+    assert_eq!(
+        tokens,
+        vec![
+            Token {
+                kind: TokenKind::Word,
+                span: ScalarSpan { start: 1, end: 1 },
+                text: "e".to_string(),
+            },
+            Token {
+                kind: TokenKind::Punctuation,
+                span: ScalarSpan { start: 2, end: 2 },
+                text: "\u{0301}".to_string(),
+            },
+        ]
+    );
+    let reconstructed: String = tokens.iter().map(|t| t.text.as_str()).collect();
+    assert_eq!(reconstructed, input);
+}
