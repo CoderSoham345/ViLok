@@ -5,6 +5,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use vilok::engine;
 use vilok::web::content::{self, EXAMPLES, LESSONS};
 use vilok::web::highlight::{highlight_html, tokenize_line, tokenize_line_json};
+use vilok::web::lesson_progress::{
+    ProgramSelection, clear_progress, count_completed, lesson_nav, plan_startup, resume_lesson_id,
+    toggle_lesson,
+};
 use vilok::web::markdown::render_markdown;
 use vilok::web::play::{self, PLAYGROUND_OUTPUT_LIMIT, PLAYGROUND_OUTPUT_LIMIT_MESSAGE};
 use vilok::web::site;
@@ -700,6 +704,143 @@ fn second_text_slice_is_highlighted() {
             .iter()
             .any(|t| t.kind == "kw" && t.text == "trimmed")
     );
+}
+
+#[test]
+fn lesson_navigation_bounds_and_explicit_completion() {
+    use std::collections::BTreeSet;
+
+    let mut done = BTreeSet::new();
+    let first = lesson_nav(1, &done).expect("lesson 1 exists");
+    assert_eq!(first.position, 1);
+    assert_eq!(first.total, LESSONS.len());
+    assert_eq!(first.prev_id, None);
+    assert_eq!(first.next_id, Some(2));
+    assert!(!first.is_done);
+    assert_eq!(first.completed, 0);
+
+    let last_id = LESSONS.last().unwrap().id;
+    let last = lesson_nav(last_id, &done).expect("last lesson exists");
+    assert_eq!(last.position, LESSONS.len());
+    assert_eq!(last.prev_id, Some(last_id - 1));
+    assert_eq!(last.next_id, None);
+    assert!(!last.is_done);
+
+    assert_eq!(lesson_nav(999, &done), None);
+
+    // Invalid IDs cannot inflate completed count or enter progress.
+    done.insert(999);
+    assert_eq!(count_completed(&done), 0);
+    assert!(!toggle_lesson(&mut done, 999));
+
+    // Only explicit toggling marks/unmarks a lesson complete.
+    assert!(toggle_lesson(&mut done, 1));
+    assert!(done.contains(&1));
+    assert_eq!(count_completed(&done), 1);
+    let nav_after_toggle = lesson_nav(2, &done).unwrap();
+    assert!(!nav_after_toggle.is_done);
+    assert_eq!(nav_after_toggle.completed, 1);
+    assert!(!toggle_lesson(&mut done, 1));
+    assert_eq!(count_completed(&done), 0);
+
+    toggle_lesson(&mut done, 1);
+    toggle_lesson(&mut done, 3);
+    assert_eq!(resume_lesson_id(&done, None), 2);
+    assert_eq!(resume_lesson_id(&done, Some(5)), 5);
+    assert_eq!(resume_lesson_id(&done, Some(999)), 2);
+
+    clear_progress(&mut done);
+    assert_eq!(count_completed(&done), 0);
+    assert_eq!(resume_lesson_id(&done, None), 1);
+}
+
+#[test]
+fn playground_program_selection_reload_and_free_editor_switching() {
+    let lesson_three = ProgramSelection::Lesson(&LESSONS[2]);
+    let encoded = lesson_three.encode();
+    assert_eq!(encoded, "lesson:3");
+    assert_eq!(ProgramSelection::decode(&encoded), Some(lesson_three));
+    assert_eq!(lesson_three.file_stem(), "lesson-3");
+
+    let free = ProgramSelection::Free;
+    assert_eq!(free.encode(), "free");
+    assert_eq!(ProgramSelection::decode("free"), Some(free));
+    assert_eq!(free.code(), "");
+    assert_eq!(free.default_input(), "");
+    assert_eq!(free.file_stem(), "free-editor");
+
+    assert_eq!(ProgramSelection::decode("lesson:999"), None);
+    assert_eq!(ProgramSelection::decode("example:missing"), None);
+    assert_eq!(ProgramSelection::decode("corrupt"), None);
+
+    // Query link wins over stored session state and restores clean starter.
+    let from_query = plan_startup(
+        None,
+        Some("4"),
+        Some("free"),
+        true,
+        Some("show \"free draft\""),
+    );
+    assert_eq!(from_query.selection, ProgramSelection::Lesson(&LESSONS[3]));
+    assert!(!from_query.dirty);
+    assert!(!from_query.from_saved_draft);
+    assert_eq!(from_query.code, LESSONS[3].code);
+    assert_eq!(from_query.input, LESSONS[3].default_input);
+
+    // Reloading a lesson restores edited draft and keeps starter default input.
+    let reload_edited_lesson = plan_startup(
+        None,
+        None,
+        Some("lesson:5"),
+        true,
+        Some("show \"custom greeting\""),
+    );
+    assert_eq!(
+        reload_edited_lesson.selection,
+        ProgramSelection::Lesson(&LESSONS[4])
+    );
+    assert!(reload_edited_lesson.dirty);
+    assert!(reload_edited_lesson.from_saved_draft);
+    assert_eq!(reload_edited_lesson.code, "show \"custom greeting\"");
+    assert_eq!(reload_edited_lesson.input, LESSONS[4].default_input);
+
+    // Reloading an unedited lesson does not mark dirty.
+    let reload_clean_lesson =
+        plan_startup(None, None, Some("lesson:5"), true, Some(LESSONS[4].code));
+    assert_eq!(
+        reload_clean_lesson.selection,
+        ProgramSelection::Lesson(&LESSONS[4])
+    );
+    assert!(!reload_clean_lesson.dirty);
+    assert!(!reload_clean_lesson.from_saved_draft);
+
+    // Reloading free editor keeps blank or edited code cleanly.
+    let reload_blank_free = plan_startup(None, None, Some("free"), true, Some(""));
+    assert_eq!(reload_blank_free.selection, ProgramSelection::Free);
+    assert_eq!(reload_blank_free.code, "");
+    assert_eq!(reload_blank_free.input, "");
+    assert!(!reload_blank_free.dirty);
+
+    let reload_edited_free = plan_startup(None, None, Some("free"), true, Some("show 42"));
+    assert_eq!(reload_edited_free.selection, ProgramSelection::Free);
+    assert_eq!(reload_edited_free.code, "show 42");
+    assert!(reload_edited_free.dirty);
+    assert!(reload_edited_free.from_saved_draft);
+
+    // Disabling autosave ignores saved draft while keeping mode selection.
+    let reload_no_autosave = plan_startup(
+        None,
+        None,
+        Some("lesson:2"),
+        false,
+        Some("show \"ignored\""),
+    );
+    assert_eq!(
+        reload_no_autosave.selection,
+        ProgramSelection::Lesson(&LESSONS[1])
+    );
+    assert_eq!(reload_no_autosave.code, LESSONS[1].code);
+    assert!(!reload_no_autosave.dirty);
 }
 
 #[test]

@@ -3,8 +3,8 @@ use crate::dom::*;
 use crate::ingress;
 use std::{cell::RefCell, collections::BTreeSet};
 use vilok::web::{
-    content::{self, Example, Lesson},
-    highlight,
+    content, highlight,
+    lesson_progress::{self, ProgramSelection},
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use web_sys::*;
@@ -14,38 +14,8 @@ const FONT: &str = "vilok-pg-font-size";
 const AUTOSAVE: &str = "vilok-pg-autosave";
 const DRAFT: &str = "vilok-pg-draft";
 const PROGRESS: &str = "vilok-pg-progress";
-
-#[derive(Clone, Copy)]
-enum Program {
-    Example(&'static Example),
-    Lesson(&'static Lesson),
-}
-impl Program {
-    fn code(self) -> &'static str {
-        match self {
-            Self::Example(e) => e.code,
-            Self::Lesson(l) => l.code,
-        }
-    }
-    fn input(self) -> &'static str {
-        match self {
-            Self::Example(e) => e.default_input,
-            Self::Lesson(l) => l.default_input,
-        }
-    }
-    fn title(self) -> &'static str {
-        match self {
-            Self::Example(e) => e.title,
-            Self::Lesson(l) => l.title,
-        }
-    }
-    fn id(self) -> String {
-        match self {
-            Self::Example(e) => e.id.into(),
-            Self::Lesson(l) => format!("lesson-{}", l.id),
-        }
-    }
-}
+const PROGRAM: &str = "vilok-pg-program";
+const LAST_LESSON: &str = "vilok-pg-last-lesson";
 
 struct WorkerHandle {
     worker: Worker,
@@ -84,7 +54,8 @@ struct State {
     request: u32,
     active: Option<u32>,
     worker_state: WorkerState,
-    current: Program,
+    current: ProgramSelection,
+    last_lesson: Option<u32>,
     dirty: bool,
     error_line: Option<usize>,
     done: BTreeSet<u32>,
@@ -99,7 +70,8 @@ impl State {
             request: 0,
             active: None,
             worker_state: WorkerState::Loading,
-            current: Program::Example(&content::EXAMPLES[0]),
+            current: ProgramSelection::default_program(),
+            last_lesson: None,
             dirty: false,
             error_line: None,
             done: BTreeSet::new(),
@@ -109,7 +81,7 @@ impl State {
     }
 }
 thread_local! {static STATE:RefCell<State>=RefCell::new(State::new());}
-fn current() -> Program {
+fn current() -> ProgramSelection {
     STATE.with(|s| s.borrow().current)
 }
 fn set_status(t: &str, state: WorkerState) {
@@ -505,35 +477,55 @@ fn confirm_replace() -> bool {
             .unwrap_or(false)
 }
 fn save_draft() {
-    if input("autosaveToggle").checked()
-        && let Ok(source) = ingress::source(&ingress::get_text(&textarea("codeEditor"), "value"))
-    {
-        storage_set(DRAFT, &source);
+    if input("autosaveToggle").checked() {
+        if let Ok(source) = ingress::source(&ingress::get_text(&textarea("codeEditor"), "value")) {
+            storage_set(DRAFT, &source);
+        }
+    } else {
+        storage_remove(DRAFT);
     }
 }
-fn load(program: Program, force: bool) -> bool {
+fn save_program() {
+    let (encoded, last_lesson) = STATE.with(|s| {
+        let s = s.borrow();
+        (s.current.encode(), s.last_lesson)
+    });
+    storage_set(PROGRAM, &encoded);
+    if let Some(id) = last_lesson {
+        storage_set(LAST_LESSON, &id.to_string());
+    } else {
+        storage_remove(LAST_LESSON);
+    }
+}
+fn load(program: ProgramSelection, force: bool) -> bool {
     if !force && !confirm_replace() {
         return false;
     }
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.current = program;
+        if let ProgramSelection::Lesson(l) = program {
+            s.last_lesson = Some(l.id);
+        }
         s.dirty = false;
         s.error_line = None;
         s.find = None;
     });
     textarea("codeEditor").set_value(program.code());
-    textarea("inputLines").set_value(program.input());
-    if let Program::Example(e) = program {
-        select("exampleSelect").set_value(e.id);
-    }
+    textarea("inputLines").set_value(program.default_input());
+    save_program();
     save_draft();
     clear_output();
     term(
         "term-status",
-        &format!("Loaded \"{}\". Click Check or Run.", program.title()),
+        &if program == ProgramSelection::Free {
+            "Switched to free editor. Lesson progress stays saved.".to_owned()
+        } else {
+            format!("Loaded \"{}\". Click Check or Run.", program.title())
+        },
         None,
     );
+    sync_lesson_ui();
     render_editor();
     mobile_pane("editor");
     true
@@ -573,9 +565,15 @@ fn storage() {
             s.borrow_mut().done = js_sys::Array::from(&arr)
                 .iter()
                 .filter_map(|v| v.as_f64().map(|v| v as u32))
-                .filter(|id| content::LESSONS.iter().any(|l| l.id == *id))
+                .filter(|id| lesson_progress::find_lesson(*id).is_some())
                 .collect()
         });
+    }
+    if let Some(id) = storage_get(LAST_LESSON)
+        .and_then(|raw| raw.parse::<u32>().ok())
+        .filter(|id| lesson_progress::find_lesson(*id).is_some())
+    {
+        STATE.with(|s| s.borrow_mut().last_lesson = Some(id));
     }
 }
 fn action_button(label: &str, class: &str, key: &str, value: &str) -> HtmlElement {
@@ -584,20 +582,284 @@ fn action_button(label: &str, class: &str, key: &str, value: &str) -> HtmlElemen
     attr(&b, key, value);
     b
 }
+fn sync_example_select() {
+    let s = select("exampleSelect");
+    match current() {
+        ProgramSelection::Example(e) => s.set_value(e.id),
+        ProgramSelection::Free => s.set_value("__free__"),
+        ProgramSelection::Lesson(l) => {
+            text("exampleLessonOpt", &format!("Lesson {}: {}", l.id, l.title));
+            s.set_value("__lesson__");
+        }
+    }
+}
+fn sync_lesson_bar() {
+    let (program, completed, last_lesson, nav) = STATE.with(|s| {
+        let s = s.borrow();
+        let nav = match s.current {
+            ProgramSelection::Lesson(l) => lesson_progress::lesson_nav(l.id, &s.done),
+            _ => None,
+        };
+        (
+            s.current,
+            lesson_progress::count_completed(&s.done),
+            s.last_lesson,
+            nav,
+        )
+    });
+    let total = content::LESSONS.len();
+    let bar = get("lessonBar");
+    match program {
+        ProgramSelection::Lesson(l) => {
+            let Some(nav) = nav else {
+                bar.set_hidden(true);
+                return;
+            };
+            bar.set_hidden(false);
+            text(
+                "lessonPosition",
+                &format!("Lesson {} of {}: {}", nav.position, nav.total, l.title),
+            );
+            text(
+                "lessonStateBadge",
+                if nav.is_done {
+                    "Completed"
+                } else {
+                    "Not completed"
+                },
+            );
+            toggle(&get("lessonStateBadge"), "done", nav.is_done);
+            text(
+                "lessonCompletedCount",
+                &format!("{}/{} done", nav.completed, nav.total),
+            );
+            let prev = button("prevLessonBtn");
+            prev.set_hidden(false);
+            prev.set_disabled(nav.prev_id.is_none());
+            let next = button("nextLessonBtn");
+            next.set_hidden(false);
+            next.set_disabled(nav.next_id.is_none());
+            let toggle_btn = button("toggleCurrentLessonBtn");
+            toggle_btn.set_hidden(false);
+            toggle_btn.set_text_content(Some(if nav.is_done {
+                "Mark incomplete"
+            } else {
+                "Mark complete"
+            }));
+            button("resumeLessonBtn").set_hidden(true);
+            button("freeEditorBtn").set_hidden(false);
+        }
+        ProgramSelection::Free => {
+            let resume_id =
+                STATE.with(|s| lesson_progress::resume_lesson_id(&s.borrow().done, last_lesson));
+            bar.set_hidden(false);
+            text("lessonPosition", "Free editor");
+            text("lessonStateBadge", "Guided lessons paused");
+            toggle(&get("lessonStateBadge"), "done", false);
+            text(
+                "lessonCompletedCount",
+                &format!("{completed}/{total} lessons done"),
+            );
+            button("prevLessonBtn").set_hidden(true);
+            button("nextLessonBtn").set_hidden(true);
+            button("toggleCurrentLessonBtn").set_hidden(true);
+            let resume = button("resumeLessonBtn");
+            resume.set_hidden(false);
+            resume.set_text_content(Some(&if last_lesson.is_some() || completed > 0 {
+                format!("Resume lesson {resume_id}")
+            } else {
+                format!("Start lesson {resume_id}")
+            }));
+            button("freeEditorBtn").set_hidden(true);
+        }
+        ProgramSelection::Example(_) => {
+            bar.set_hidden(true);
+        }
+    }
+}
+fn sync_lesson_ui() {
+    sync_example_select();
+    sync_lesson_bar();
+    render_lessons();
+}
+fn navigate_lesson(delta: i32) {
+    let target = STATE.with(|s| {
+        let s = s.borrow();
+        let ProgramSelection::Lesson(l) = s.current else {
+            return None;
+        };
+        let nav = lesson_progress::lesson_nav(l.id, &s.done)?;
+        if delta < 0 { nav.prev_id } else { nav.next_id }
+    });
+    if let Some(id) = target
+        && let Some(lesson) = lesson_progress::find_lesson(id)
+    {
+        load(ProgramSelection::Lesson(lesson), false);
+    }
+}
+fn toggle_lesson_done(id: u32) {
+    STATE.with(|s| {
+        lesson_progress::toggle_lesson(&mut s.borrow_mut().done, id);
+    });
+    save_progress();
+    sync_lesson_ui();
+}
+fn clear_all_progress() {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        lesson_progress::clear_progress(&mut s.done);
+        if !matches!(s.current, ProgramSelection::Lesson(_)) {
+            s.last_lesson = None;
+        }
+    });
+    save_progress();
+    save_program();
+    sync_lesson_ui();
+    term("term-status", "Lesson progress cleared.", None);
+}
 fn render_lessons() {
+    let total = content::LESSONS.len();
+    let (completed, current_program, last_lesson, current_nav, resume_id) = STATE.with(|s| {
+        let s = s.borrow();
+        let completed = lesson_progress::count_completed(&s.done);
+        let nav = match s.current {
+            ProgramSelection::Lesson(l) => lesson_progress::lesson_nav(l.id, &s.done),
+            _ => None,
+        };
+        let resume_id = lesson_progress::resume_lesson_id(&s.done, s.last_lesson);
+        (completed, s.current, s.last_lesson, nav, resume_id)
+    });
+    text("tabLearn", &format!("Learn ({completed}/{total})"));
+
     let panel = get("panelLearn");
     clear(&panel);
+
+    let summary = element("section", "learn-summary", "");
+    attr(&summary, "aria-label", "Lesson progress summary");
+    let head = element("div", "learn-summary-head", "");
+    append(
+        &head,
+        &element(
+            "span",
+            "learn-summary-count",
+            &if completed == total {
+                format!("{completed} of {total} lessons completed — all done!")
+            } else {
+                format!("{completed} of {total} lessons completed")
+            },
+        ),
+    );
+    append(&summary, &head);
+
+    let track = element("div", "progress-track", "");
+    attr(&track, "role", "progressbar");
+    attr(&track, "aria-label", "Lesson completion progress");
+    attr(&track, "aria-valuemin", "0");
+    attr(&track, "aria-valuemax", &total.to_string());
+    attr(&track, "aria-valuenow", &completed.to_string());
+    let fill = element("div", "progress-fill", "");
+    let pct = (completed * 100).checked_div(total).unwrap_or(0);
+    let _ = fill.style().set_property("width", &format!("{pct}%"));
+    append(&track, &fill);
+    append(&summary, &track);
+
+    let status_text = match current_program {
+        ProgramSelection::Lesson(l) => {
+            format!("Current: Lesson {} of {total} — {}", l.id, l.title)
+        }
+        ProgramSelection::Free => "Free editor active — lesson progress stays saved.".into(),
+        ProgramSelection::Example(e) => format!("Viewing example: {}", e.title),
+    };
+    append(
+        &summary,
+        &element("p", "learn-summary-current", &status_text),
+    );
+
+    let summary_actions = element("div", "res-actions", "");
+    if let Some(nav) = current_nav {
+        let prev = action_button(
+            "Previous",
+            "btn btn-secondary btn-sm",
+            "data-nav-lesson",
+            "prev",
+        );
+        if nav.prev_id.is_none() {
+            prev.unchecked_ref::<HtmlButtonElement>().set_disabled(true);
+        }
+        let next = action_button(
+            "Next",
+            "btn btn-secondary btn-sm",
+            "data-nav-lesson",
+            "next",
+        );
+        if nav.next_id.is_none() {
+            next.unchecked_ref::<HtmlButtonElement>().set_disabled(true);
+        }
+        append(&summary_actions, &prev);
+        append(&summary_actions, &next);
+        append(
+            &summary_actions,
+            &action_button(
+                "Free editor",
+                "btn btn-ghost btn-sm",
+                "data-free-editor",
+                "",
+            ),
+        );
+    } else {
+        let label = if last_lesson.is_some() || completed > 0 {
+            format!("Resume lesson {resume_id}")
+        } else {
+            format!("Start lesson {resume_id}")
+        };
+        append(
+            &summary_actions,
+            &action_button(
+                &label,
+                "btn btn-secondary btn-sm",
+                "data-load-lesson",
+                &resume_id.to_string(),
+            ),
+        );
+    }
+    let clear_btn = action_button(
+        "Clear progress",
+        "btn btn-ghost btn-sm",
+        "data-clear-progress",
+        "",
+    );
+    if completed == 0 {
+        clear_btn
+            .unchecked_ref::<HtmlButtonElement>()
+            .set_disabled(true);
+    }
+    append(&summary_actions, &clear_btn);
+    append(&summary, &summary_actions);
+    append(&panel, &summary);
+
     for lesson in content::LESSONS {
         let done = STATE.with(|s| s.borrow().done.contains(&lesson.id));
+        let is_current = current_program == ProgramSelection::Lesson(lesson);
         let card = element("article", "res-item", "");
         toggle(&card, "done", done);
+        toggle(&card, "current", is_current);
+        if is_current {
+            attr(&card, "aria-current", "step");
+        }
         let title = element("h3", "res-title", "");
         append(
             &title,
             &element("span", "", &format!("{}. {}", lesson.id, lesson.title)),
         );
-        if done {
-            append(&title, &element("span", "badge-done", "Done"));
+        if is_current || done {
+            let badges = element("span", "res-title-badges", "");
+            if is_current {
+                append(&badges, &element("span", "badge-current", "Current"));
+            }
+            if done {
+                append(&badges, &element("span", "badge-done", "Done"));
+            }
+            append(&title, &badges);
         }
         append(&card, &title);
         append(
@@ -620,7 +882,11 @@ fn render_lessons() {
         append(
             &actions,
             &action_button(
-                "Load lesson",
+                if is_current {
+                    "Reload starter"
+                } else {
+                    "Load lesson"
+                },
                 "btn btn-secondary btn-sm",
                 "data-load-lesson",
                 &lesson.id.to_string(),
@@ -874,13 +1140,16 @@ fn wire() {
     event_id("retryBtn", "click", |_| spawn_worker());
     event_id("exampleSelect", "change", |_| {
         let id = select("exampleSelect").value();
-        if !content::EXAMPLES
-            .iter()
-            .find(|e| e.id == id)
-            .is_some_and(|e| load(Program::Example(e), false))
-            && let Program::Example(e) = current()
-        {
-            select("exampleSelect").set_value(e.id);
+        let target = if id == "__free__" {
+            Some(ProgramSelection::Free)
+        } else {
+            content::EXAMPLES
+                .iter()
+                .find(|e| e.id == id)
+                .map(ProgramSelection::Example)
+        };
+        if !target.is_some_and(|p| load(p, false)) {
+            sync_example_select();
         }
     });
     event_id("themeBtn", "click", |_| toggle_theme(THEME));
@@ -896,22 +1165,42 @@ fn wire() {
         }
     });
     event_id("autosaveToggle", "change", |_| {
-        storage_set(AUTOSAVE, &input("autosaveToggle").checked().to_string());
-        save_draft();
+        let enabled = input("autosaveToggle").checked();
+        storage_set(AUTOSAVE, &enabled.to_string());
+        if enabled {
+            save_draft();
+        } else {
+            storage_remove(DRAFT);
+        }
     });
     event_id("clearDraftBtn", "click", |_| {
         storage_remove(DRAFT);
+        storage_remove(PROGRAM);
         term(
             "term-status",
             "Saved draft deleted from this browser.",
             None,
         );
     });
-    event_id("clearProgressBtn", "click", |_| {
-        STATE.with(|s| s.borrow_mut().done.clear());
-        save_progress();
-        render_lessons();
-        term("term-status", "Lesson progress cleared.", None);
+    event_id("clearProgressBtn", "click", |_| clear_all_progress());
+    event_id("prevLessonBtn", "click", |_| navigate_lesson(-1));
+    event_id("nextLessonBtn", "click", |_| navigate_lesson(1));
+    event_id("toggleCurrentLessonBtn", "click", |_| {
+        if let ProgramSelection::Lesson(l) = current() {
+            toggle_lesson_done(l.id);
+        }
+    });
+    event_id("resumeLessonBtn", "click", |_| {
+        let id = STATE.with(|s| {
+            let s = s.borrow();
+            lesson_progress::resume_lesson_id(&s.done, s.last_lesson)
+        });
+        if let Some(l) = lesson_progress::find_lesson(id) {
+            load(ProgramSelection::Lesson(l), false);
+        }
+    });
+    event_id("freeEditorBtn", "click", |_| {
+        load(ProgramSelection::Free, false);
     });
     event_id("findBtn", "click", |_| {
         let bar = get("findBar");
@@ -952,7 +1241,7 @@ fn wire() {
     });
     event_id("downloadBtn", "click", |_| {
         download(
-            &format!("{}.vilok", current().id()),
+            &format!("{}.vilok", current().file_stem()),
             &textarea("codeEditor").value(),
         )
     });
@@ -960,17 +1249,7 @@ fn wire() {
         load(current(), false);
     });
     event_id("clearEditorBtn", "click", |_| {
-        if confirm_replace() {
-            textarea("codeEditor").set_value("");
-            STATE.with(|s| {
-                let mut s = s.borrow_mut();
-                s.error_line = None;
-                s.dirty = false;
-                s.find = None;
-            });
-            save_draft();
-            render_editor();
-        }
+        load(ProgramSelection::Free, false);
     });
     event_id("wrapOutputBtn", "click", |_| {
         let btn = get("wrapOutputBtn");
@@ -1014,29 +1293,33 @@ fn wire() {
             && let Some(id) = b
                 .get_attribute("data-load-lesson")
                 .and_then(|n| n.parse::<u32>().ok())
-            && let Some(l) = content::LESSONS.iter().find(|l| l.id == id)
+            && let Some(l) = lesson_progress::find_lesson(id)
         {
-            load(Program::Lesson(l), false);
+            load(ProgramSelection::Lesson(l), false);
         }
         if let Some(b) = closest(&e, "[data-toggle-lesson]")
             && let Some(id) = b
                 .get_attribute("data-toggle-lesson")
                 .and_then(|n| n.parse::<u32>().ok())
         {
-            STATE.with(|s| {
-                let mut s = s.borrow_mut();
-                if !s.done.remove(&id) {
-                    s.done.insert(id);
-                }
-            });
-            save_progress();
-            render_lessons();
+            toggle_lesson_done(id);
+        }
+        if let Some(b) = closest(&e, "[data-nav-lesson]")
+            && let Some(dir) = b.get_attribute("data-nav-lesson")
+        {
+            navigate_lesson(if dir == "prev" { -1 } else { 1 });
+        }
+        if closest(&e, "[data-free-editor]").is_some() {
+            load(ProgramSelection::Free, false);
+        }
+        if closest(&e, "[data-clear-progress]").is_some() {
+            clear_all_progress();
         }
         if let Some(b) = closest(&e, "[data-load-example]")
             && let Some(id) = b.get_attribute("data-load-example")
             && let Some(ex) = content::EXAMPLES.iter().find(|e| e.id == id)
         {
-            load(Program::Example(ex), false);
+            load(ProgramSelection::Example(ex), false);
         }
         if let Some(b) = closest(&e, "[data-copy-prompt]") {
             copy(content::AI_PROMPT_TEMPLATE.into(), move |ok| {
@@ -1091,48 +1374,45 @@ pub fn start() {
         attr(&opt, "value", example.id);
         append(&s, &opt);
     }
-    render_lessons();
+    let free_opt = element("option", "", "Free editor");
+    attr(&free_opt, "value", "__free__");
+    append(&s, &free_opt);
+    let lesson_opt = element("option", "", "Lesson mode");
+    attr(&lesson_opt, "id", "exampleLessonOpt");
+    attr(&lesson_opt, "value", "__lesson__");
+    attr(&lesson_opt, "disabled", "true");
+    attr(&lesson_opt, "hidden", "true");
+    append(&s, &lesson_opt);
+
     render_gallery();
     render_ai();
     wire();
     let query = params();
-    let request = query
-        .get("example")
-        .and_then(|id| {
-            content::EXAMPLES
-                .iter()
-                .find(|e| e.id == id)
-                .map(Program::Example)
-        })
-        .or_else(|| {
-            query
-                .get("lesson")
-                .and_then(|id| id.parse::<u32>().ok())
-                .and_then(|id| {
-                    content::LESSONS
-                        .iter()
-                        .find(|l| l.id == id)
-                        .map(Program::Lesson)
-                })
-        });
-    if let Some(p) = request {
-        load(p, true);
-    } else if let Some(draft) = input("autosaveToggle")
-        .checked()
-        .then(|| storage_get(DRAFT))
-        .flatten()
-        .filter(|s| !s.is_empty())
-    {
-        textarea("codeEditor").set_value(&draft);
-        textarea("inputLines").set_value(current().input());
-        render_editor();
-        term(
-            "term-status",
-            "Restored your saved draft. Click Run to execute.",
-            None,
-        );
-    } else {
-        load(current(), true);
+    let plan = lesson_progress::plan_startup(
+        query.get("example").as_deref(),
+        query.get("lesson").as_deref(),
+        storage_get(PROGRAM).as_deref(),
+        input("autosaveToggle").checked(),
+        storage_get(DRAFT).as_deref(),
+    );
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.current = plan.selection;
+        if let ProgramSelection::Lesson(l) = plan.selection {
+            s.last_lesson = Some(l.id);
+        }
+        s.dirty = plan.dirty;
+        s.error_line = None;
+        s.find = None;
+    });
+    textarea("codeEditor").set_value(&plan.code);
+    textarea("inputLines").set_value(plan.input);
+    save_program();
+    if !plan.from_saved_draft {
+        save_draft();
     }
+    sync_lesson_ui();
+    render_editor();
+    term("term-status", &plan.status_message, None);
     spawn_worker();
 }

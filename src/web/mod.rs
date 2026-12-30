@@ -1,5 +1,6 @@
 pub mod content;
 pub mod highlight;
+pub mod lesson_progress;
 pub mod play;
 
 #[cfg(not(target_arch = "wasm32"))]
