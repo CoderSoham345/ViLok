@@ -35,6 +35,16 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+#[test]
+fn workshop_attendees_example_prints_unique_attendees() {
+    let output = run("workshop-attendees.vilok", b"");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "Unique attendees: Asha, Meera, Ravi\nAttendee count: 3\nAsha registered: true\nAfter late registrations: Asha, Kabir, Meera, Ravi\nFinal count: 4\n"
+    );
+}
+
 fn last_line(output: &str) -> Option<&str> {
     output.lines().last().map(str::trim)
 }
