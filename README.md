@@ -6,7 +6,7 @@
 
 ViLok is a programming language for people who want to read what their code does, even if an AI wrote the first draft. A condition looks like `if price is at least 20`. An instruction to print something starts with `show`. You can change either line and ask the checker to read the whole program before it runs.
 
-**If you like what we're building, consider starring ViLok to help others discover it.**
+⭐ **If you like what we're building, consider starring ViLok to help others discover it.** ⭐
 
 [**Try it ↓**](#run-your-first-program) · [Language guide](docs/guide.md) · [Playground setup](playground/README.md) · [**Contribute ↓**](#help-build-vilok)
 
