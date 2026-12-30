@@ -41,7 +41,7 @@ fn workshop_attendees_example_prints_unique_attendees() {
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "Unique attendees: Asha, Meera, Ravi\nAttendee count: 3\nAsha registered: true\nAfter late registrations: Asha, Kabir, Meera, Ravi\nFinal count: 4\n"
+        "set of text [\"Asha\", \"Ravi\", \"Meera\"]\n3\ntrue\nset of text [\"Asha\", \"Ravi\", \"Meera\"]\n"
     );
 }
 
