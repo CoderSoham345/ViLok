@@ -309,6 +309,7 @@ body {
 
 .find-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
@@ -654,6 +655,17 @@ body {
   .workspace[data-mobile-pane="resources"] .pane-editor,
   .workspace[data-mobile-pane="resources"] .pane-output {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .find-status {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  .find-status:empty {
+    flex-basis: auto;
   }
 }
 

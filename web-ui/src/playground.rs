@@ -4,7 +4,7 @@ use crate::ingress;
 use std::{cell::RefCell, collections::BTreeSet};
 use vilok::web::{
     content::{self, Example, Lesson},
-    highlight,
+    find, highlight,
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use web_sys::*;
@@ -520,8 +520,8 @@ fn load(program: Program, force: bool) -> bool {
         s.current = program;
         s.dirty = false;
         s.error_line = None;
-        s.find = None;
     });
+    reset_find();
     textarea("codeEditor").set_value(program.code());
     textarea("inputLines").set_value(program.input());
     if let Program::Example(e) = program {
@@ -714,62 +714,34 @@ fn render_ai() {
     append(&tips, &list);
     append(&panel, &tips);
 }
-fn find_next() {
+fn reset_find() {
+    STATE.with(|s| s.borrow_mut().find = None);
+    text("findStatus", "");
+}
+fn find_navigate(direction: find::Direction) {
     let q = input("findInput").value();
     if q.is_empty() {
-        text("findStatus", "");
+        reset_find();
         return;
     }
     let ta = textarea("codeEditor");
     let val = ta.value();
-    // Compare per character, keeping selection offsets in original UTF-16 units.
-    let needle = q.to_lowercase();
-    let mut utf16_offset = 0;
-    let offsets = val
-        .char_indices()
-        .map(|(i, ch)| {
-            let at = utf16_offset;
-            utf16_offset += ch.len_utf16() as u32;
-            (i, at)
-        })
-        .collect::<Vec<_>>();
-    let start = STATE.with(|s| s.borrow().find.map_or(0, |n| n.saturating_add(1)));
-    let mut candidates = offsets
-        .iter()
-        .filter(|(_, units)| *units >= start)
-        .chain(offsets.iter().filter(|(_, units)| *units < start));
-    let found = candidates.find_map(|&(i, units)| {
-        let mut lowered = String::new();
-        let mut end = i;
-        for (off, ch) in val[i..].char_indices() {
-            lowered.extend(ch.to_lowercase());
-            end = i + off + ch.len_utf8();
-            if lowered.len() >= needle.len() {
-                break;
-            }
-        }
-        (lowered == needle).then_some((i, units, utf16_len(&val[..end])))
-    });
-    if let Some((i, start, end)) = found {
-        STATE.with(|s| s.borrow_mut().find = Some(start));
-        let _ = ta.focus();
-        let _ = ta.set_selection_range(start, end);
-        text(
-            "findStatus",
-            &format!("Line {}", val[..i].split('\n').count()),
-        );
-        render_editor();
-    } else {
+    let matches = find::matches(&val, &q);
+    let current = STATE.with(|s| s.borrow().find);
+    let Some(selection) = find::navigate(&matches, current, direction) else {
         STATE.with(|s| s.borrow_mut().find = None);
-        text("findStatus", "Not found");
-    }
+        text("findStatus", find::NO_MATCHES);
+        return;
+    };
+    STATE.with(|s| s.borrow_mut().find = Some(selection.start));
+    let _ = ta.focus();
+    let _ = ta.set_selection_range(selection.start, selection.end);
+    text("findStatus", &selection.label());
+    render_editor();
 }
 fn mark_dirty() {
-    STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        s.dirty = true;
-        s.find = None;
-    });
+    STATE.with(|s| s.borrow_mut().dirty = true);
+    reset_find();
     save_draft();
     render_editor();
 }
@@ -885,15 +857,23 @@ fn wire() {
         get("findBar").set_hidden(true);
         attr(&get("findBtn"), "aria-expanded", "false");
     });
-    event_id("findNextBtn", "click", |_| find_next());
-    event_id("findInput", "input", |_| {
-        STATE.with(|s| s.borrow_mut().find = None)
+    event_id("findPrevBtn", "click", |_| {
+        find_navigate(find::Direction::Previous)
     });
+    event_id("findNextBtn", "click", |_| {
+        find_navigate(find::Direction::Next)
+    });
+    event_id("findInput", "input", |_| reset_find());
     event_id("findInput", "keydown", |e| {
         let k: KeyboardEvent = e.unchecked_into();
         if k.key() == "Enter" {
             k.prevent_default();
-            find_next();
+            let direction = if k.shift_key() {
+                find::Direction::Previous
+            } else {
+                find::Direction::Next
+            };
+            find_navigate(direction);
         }
     });
     event_id("copyCodeBtn", "click", |_| {
@@ -925,8 +905,8 @@ fn wire() {
                 let mut s = s.borrow_mut();
                 s.error_line = None;
                 s.dirty = false;
-                s.find = None;
             });
+            reset_find();
             save_draft();
             render_editor();
         }
