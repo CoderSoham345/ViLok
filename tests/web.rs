@@ -840,3 +840,54 @@ fn playground_output_wrap_control_and_long_line_styles() {
     let text = String::from_utf8(res.output).unwrap();
     assert_eq!(text, format!("{long_ascii}\n{long_unicode}\n"));
 }
+
+#[test]
+fn playground_shortcuts_panel_exposes_existing_shortcuts_and_dismissal() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
+    let css = fs::read_to_string(root.join("playground/src/styles.css")).unwrap();
+    let ui = fs::read_to_string(root.join("web-ui/src/playground.rs")).unwrap();
+
+    // Accessible trigger and collapsible region matching existing settings pattern.
+    assert!(html.contains("id=\"shortcutsBtn\""));
+    assert!(html.contains("aria-expanded=\"false\""));
+    assert!(html.contains("aria-controls=\"shortcutsPanel\""));
+    assert!(html.contains("id=\"shortcutsPanel\""));
+    assert!(html.contains("id=\"shortcutsCloseBtn\""));
+    assert!(html.contains("role=\"region\""));
+    assert!(html.contains("aria-labelledby=\"shortcutsTitle\""));
+
+    // Only existing shortcuts are documented (no invented global shortcuts).
+    for expected in [
+        "Check program",
+        "<kbd>F8</kbd>",
+        "Check and run program",
+        "<kbd id=\"runShortcutKey\">Ctrl+Enter</kbd>",
+        "Stop running program",
+        "<kbd>Esc</kbd>",
+        "Find next match (Find bar)",
+        "Indent line (editor)",
+        "<kbd>Tab</kbd>",
+        "Outdent line (editor)",
+        "<kbd>Shift+Tab</kbd>",
+        "Auto-indent new line (editor)",
+    ] {
+        assert!(
+            html.contains(expected),
+            "missing shortcut entry: {expected}"
+        );
+    }
+    assert!(!html.contains("Ctrl+F"));
+    assert!(!html.contains("Cmd+F"));
+
+    // Hidden attribute wins over flex display, and layout adapts cleanly to narrow screens.
+    assert!(css.contains(".shortcuts-panel[hidden]"));
+    assert!(css.contains("display: none;"));
+    assert!(css.contains("repeat(auto-fit, minmax(220px, 1fr))"));
+
+    // Platform label and Escape dismissal preserving active-run Stop precedence.
+    assert!(ui.contains("fn is_mac_platform()"));
+    assert!(ui.contains("\"Cmd+Enter\""));
+    assert!(ui.contains("\"Ctrl+Enter\""));
+    assert!(ui.contains("set_shortcuts_open(false, true)"));
+}
