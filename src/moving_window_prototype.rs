@@ -1,4 +1,4 @@
-use crate::decimal::{Decimal, DecimalError};
+use vilok::decimal::{Decimal, DecimalError};
 
 /// Maximum number of elements accepted by moving-window aggregate helpers.
 pub const MAX_WINDOW_VALUES: usize = 10_000;
@@ -8,8 +8,9 @@ pub const MAX_WINDOW_VALUES: usize = 10_000;
 pub enum MovingAverageRounding {
     /// Round half away from zero to `places` decimal places using `Decimal::round_to`.
     HalfUp(u32),
-    /// Return the exact quotient from `Decimal::checked_div` without extra rounding.
-    Exact,
+    /// Return the quotient from `Decimal::checked_div` (rounded half away from zero at
+    /// up to `DIVISION_SCALE` = 10 decimal places).
+    DivisionScale,
 }
 
 /// Errors returned by bounded moving-window aggregate helpers.
@@ -86,7 +87,7 @@ pub fn moving_averages(
         let avg = sum.checked_div(divisor)?;
         let rounded = match rounding {
             MovingAverageRounding::HalfUp(places) => avg.round_to(places)?,
-            MovingAverageRounding::Exact => avg,
+            MovingAverageRounding::DivisionScale => avg,
         };
         out.push(rounded);
     }

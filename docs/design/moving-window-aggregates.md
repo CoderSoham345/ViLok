@@ -13,7 +13,7 @@ Provide bounded, exact sliding sums, moving averages, and cumulative sums over `
 3. **Incomplete windows (`WindowExceedsInput`)**: When `window > values.len()`, the call is rejected rather than silently padding or truncating, keeping window boundaries explicit.
 4. **Bounded capacity (`TooManyValues`)**: Inputs exceeding `MAX_WINDOW_VALUES` (`10_000`) are rejected to preserve bounded memory and runtime.
 5. **Cumulative work (`cumulative_sums`)**: Running totals over `1..=n` are kept separate from fixed-length `sliding_sums` so callers never confuse prefix sums with fixed-width windows.
-6. **Rounding rules (`MovingAverageRounding`)**: `moving_averages(values, window, places, rounding)` divides each exact window sum by `Decimal::parse(&window.to_string())` and applies explicit rounding (`HalfUp` via `round_to(places)` or `Truncate` / `Floor` / `Ceiling` as specified).
+6. **Rounding rules (`MovingAverageRounding`)**: `moving_averages(values, window, rounding)` divides each exact window sum by `Decimal::parse(&window.to_string())` via `Decimal::checked_div` (whose quotient follows ViLok's `DIVISION_SCALE = 10` half-away-from-zero division policy) and applies either `HalfUp(places)` (`round_to(places)`) or `DivisionScale` (retaining the 10-place `checked_div` quotient directly).
 
 ## Candidate Surface (Unapproved)
 
@@ -29,4 +29,6 @@ Provide bounded, exact sliding sums, moving averages, and cumulative sums over `
   - `cumulative_sums`: `[10, 30, 60, 100]`
 - `values = [1.25, 2.50, 3.75]`, `window = 2`, `places = 2`:
   - `sliding_sums`: `[3.75, 6.25]`
-  - `moving_averages`: `3.75 / 2 = 1.875 -> 1.88`, `6.25 / 2 = 3.125 -> 3.13`
+  - `moving_averages([1.25, 2.50, 3.75], 2, DivisionScale)`: `[1.875, 3.125]`
+- Nonterminating averages (`[1, 1, 2]`, `window = 3`): `DivisionScale` gives `1.3333333333`, `HalfUp(2)` gives `1.33`
+- Negative rounding (`[-1.25, -2.50]`, `window = 2`): `-3.75 / 2 = -1.875 -> -1.88` under `HalfUp(2)`

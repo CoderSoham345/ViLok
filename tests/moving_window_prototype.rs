@@ -1,8 +1,13 @@
-use vilok::decimal::Decimal;
-use vilok::moving_window_prototype::{
+#![forbid(unsafe_code)]
+
+#[path = "../src/moving_window_prototype.rs"]
+mod moving_window_prototype;
+
+use moving_window_prototype::{
     MAX_WINDOW_VALUES, MovingAverageRounding, WindowError, cumulative_sums, moving_averages,
     sliding_sums,
 };
+use vilok::decimal::Decimal;
 
 fn dec(s: &str) -> Decimal {
     Decimal::parse(s).expect("valid decimal fixture")
@@ -37,7 +42,7 @@ fn hand_computed_decimal_rounding_fixtures() {
         vec![dec("1.88"), dec("3.13")]
     );
     assert_eq!(
-        moving_averages(&values, 2, MovingAverageRounding::Exact).unwrap(),
+        moving_averages(&values, 2, MovingAverageRounding::DivisionScale).unwrap(),
         vec![dec("1.875"), dec("3.125")]
     );
 }
@@ -55,6 +60,49 @@ fn distinguishes_empty_invalid_length_and_incomplete_windows() {
     assert_eq!(
         sliding_sums(&values, 3),
         Err(WindowError::WindowExceedsInput { window: 3, len: 2 })
+    );
+}
+
+#[test]
+fn handles_nonterminating_averages_and_negative_rounding() {
+    let nonterminating = vec![dec("1"), dec("1"), dec("2"), dec("0")];
+    assert_eq!(
+        moving_averages(&nonterminating, 3, MovingAverageRounding::DivisionScale).unwrap(),
+        vec![dec("1.3333333333"), dec("1")]
+    );
+    assert_eq!(
+        moving_averages(&nonterminating, 3, MovingAverageRounding::HalfUp(2)).unwrap(),
+        vec![dec("1.33"), dec("1")]
+    );
+
+    let two_thirds = vec![dec("1"), dec("1"), dec("0")];
+    assert_eq!(
+        moving_averages(&two_thirds, 3, MovingAverageRounding::DivisionScale).unwrap(),
+        vec![dec("0.6666666667")]
+    );
+    assert_eq!(
+        moving_averages(&two_thirds, 3, MovingAverageRounding::HalfUp(2)).unwrap(),
+        vec![dec("0.67")]
+    );
+
+    let negatives = vec![dec("-1.25"), dec("-2.50")];
+    assert_eq!(
+        moving_averages(&negatives, 2, MovingAverageRounding::DivisionScale).unwrap(),
+        vec![dec("-1.875")]
+    );
+    assert_eq!(
+        moving_averages(&negatives, 2, MovingAverageRounding::HalfUp(2)).unwrap(),
+        vec![dec("-1.88")]
+    );
+
+    let neg_repeating = vec![dec("-2"), dec("0"), dec("0")];
+    assert_eq!(
+        moving_averages(&neg_repeating, 3, MovingAverageRounding::DivisionScale).unwrap(),
+        vec![dec("-0.6666666667")]
+    );
+    assert_eq!(
+        moving_averages(&neg_repeating, 3, MovingAverageRounding::HalfUp(2)).unwrap(),
+        vec![dec("-0.67")]
     );
 }
 
