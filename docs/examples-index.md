@@ -42,6 +42,8 @@ interpreter but not yet approved as stable language behavior.
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
 
+| [stock-count.vilok](../examples/stock-count.vilok) | Stable | Typed number dictionary, key replacement, insertion order and missing-key handling |
+
 ### Try the recipe scaling example
 
 Run `vilok run examples/recipe-scaling.vilok`. Enter two positive
@@ -69,6 +71,24 @@ Sugar (g): 18.75
 Try `3` and `2` instead for fractional quantities. If either count is zero
 or negative, the example prints a validation message without dividing.
 These quantities are fictional arithmetic fixtures, not a tested recipe.
+
+### Try the dictionary stock-count example
+
+Run `vilok run examples/stock-count.vilok`. It needs no input. The fictional
+stock counts show that setting the `notebook` key again replaces its value
+while keeping it first in insertion order, and a missing `eraser` key is
+handled with `try`.
+
+Expected output:
+
+```text
+Notebook stock: 12
+Items in insertion order:
+notebook
+pencil
+ruler
+Eraser is not in stock.
+```
 
 ### Additional approved source examples
 
