@@ -41,7 +41,7 @@ interpreter but not yet approved as stable language behavior.
 | [todo-list.vilok](../examples/todo-list.vilok) | Candidate ([decisions](decisions.md)) | Adding, replacing and removing list items |
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
-| [measurement-conversion.vilok](../examples/measurement-conversion.vilok) | Candidate ([decisions](decisions.md)) | Fixed tuple returned by a task and atomic unpack of a number and unit |
+| [measurement-conversion.vilok](../examples/measurement-conversion.vilok) | Stable | Fixed tuple returned by a task and atomic unpack of a number and unit |
 
 ### Try the recipe scaling example
 
