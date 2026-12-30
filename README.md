@@ -6,6 +6,8 @@
 
 ViLok is a programming language for people who want to read what their code does, even if an AI wrote the first draft. A condition looks like `if price is at least 20`. An instruction to print something starts with `show`. You can change either line and ask the checker to read the whole program before it runs.
 
+**If you like what we're building, consider starring ViLok to help others discover it.**
+
 [**Try it ↓**](#run-your-first-program) · [Language guide](docs/guide.md) · [Playground setup](playground/README.md) · [**Contribute ↓**](#help-build-vilok)
 
 [![Windows, macOS and Linux CI](https://github.com/sazid63/ViLok/actions/workflows/check.yml/badge.svg)](https://github.com/sazid63/ViLok/actions/workflows/check.yml)
@@ -79,8 +81,6 @@ The checker examines all paths before the first question. The runner also limits
 - **Curious how it's built?** Explore the [documentation index](docs/README.md), [current state](docs/state.md), [design notes](docs/design/README.md) and [roadmap](docs/design/language-roadmap.md).
 
 ## Help build ViLok
-
-If you like what we're building, consider starring ViLok to help others discover it.
 
 You don't need to know Rust to help. Try the quiz, change a question, and tell us the exact line where you got stuck. A short program, the message it printed and what you expected are useful feedback in [Discussions](https://github.com/sazid63/ViLok/discussions).
 
