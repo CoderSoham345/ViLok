@@ -975,6 +975,7 @@ pub fn start() {
     render_gallery();
     render_ai();
     wire();
+    wire_resizers();
     let query = params();
     let request = query
         .get("example")
@@ -1015,4 +1016,287 @@ pub fn start() {
         load(current(), true);
     }
     spawn_worker();
+}
+
+const MIN_EDITOR_PX: f64 = 340.0;
+const MIN_OUTPUT_PX: f64 = 280.0;
+const MIN_RESOURCES_PX: f64 = 260.0;
+const KEY_STEP_PX: f64 = 24.0;
+const KEY_LARGE_STEP_PX: f64 = 64.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PaneWidths {
+    editor: f64,
+    output: f64,
+    resources: f64,
+}
+
+impl PaneWidths {
+    fn clamp_pair(
+        first: f64,
+        second: f64,
+        delta: f64,
+        min_first: f64,
+        min_second: f64,
+    ) -> (f64, f64) {
+        let total = first + second;
+        if total < min_first + min_second {
+            return (first, second);
+        }
+        let max_first = total - min_second;
+        let next_first = (first + delta).clamp(min_first, max_first);
+        (next_first, total - next_first)
+    }
+
+    fn resize_editor_output(self, delta: f64) -> Self {
+        let (editor, output) = Self::clamp_pair(
+            self.editor,
+            self.output,
+            delta,
+            MIN_EDITOR_PX,
+            MIN_OUTPUT_PX,
+        );
+        Self {
+            editor,
+            output,
+            resources: self.resources,
+        }
+    }
+
+    fn resize_output_resources(self, delta: f64) -> Self {
+        let (output, resources) = Self::clamp_pair(
+            self.output,
+            self.resources,
+            delta,
+            MIN_OUTPUT_PX,
+            MIN_RESOURCES_PX,
+        );
+        Self {
+            editor: self.editor,
+            output,
+            resources,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DragState {
+    resizer_index: u8,
+    start_x: f64,
+    start_widths: PaneWidths,
+}
+
+thread_local! {
+    static DRAG_STATE: RefCell<Option<DragState>> = const { RefCell::new(None) };
+}
+
+fn event_client_x(e: &Event) -> Option<f64> {
+    js_sys::Reflect::get(e.as_ref(), &JsValue::from_str("clientX"))
+        .ok()
+        .and_then(|v| v.as_f64())
+}
+
+fn pane_width(doc: &web_sys::Document, selector: &str) -> Option<f64> {
+    let el = doc.query_selector(selector).ok().flatten()?;
+    let html: HtmlElement = el.dyn_into().ok()?;
+    Some(f64::from(html.offset_width()))
+}
+
+fn current_pane_widths() -> Option<PaneWidths> {
+    let doc = document();
+    let editor = pane_width(&doc, ".pane-editor")?;
+    let output = pane_width(&doc, ".pane-output")?;
+    let resources = pane_width(&doc, ".pane-resources")?;
+    if editor <= 0.0 || output <= 0.0 || resources <= 0.0 {
+        return None;
+    }
+    Some(PaneWidths {
+        editor,
+        output,
+        resources,
+    })
+}
+
+fn apply_pane_widths(widths: PaneWidths) {
+    let workspace = get("workspace");
+    if let Ok(html) = workspace.dyn_into::<HtmlElement>() {
+        let style = html.style();
+        let _ = style.set_property("--pane-editor-col", &format!("{:.0}px", widths.editor));
+        let _ = style.set_property("--pane-output-col", &format!("{:.0}px", widths.output));
+        let _ = style.set_property(
+            "--pane-resources-col",
+            &format!("{:.0}px", widths.resources),
+        );
+    }
+    let eo_max = (widths.editor + widths.output - MIN_OUTPUT_PX).max(MIN_EDITOR_PX);
+    let eo = get("resizeEditorOutput");
+    attr(&eo, "aria-valuemin", &format!("{MIN_EDITOR_PX:.0}"));
+    attr(&eo, "aria-valuemax", &format!("{eo_max:.0}"));
+    attr(&eo, "aria-valuenow", &format!("{:.0}", widths.editor));
+
+    let or_max = (widths.output + widths.resources - MIN_RESOURCES_PX).max(MIN_OUTPUT_PX);
+    let or = get("resizeOutputResources");
+    attr(&or, "aria-valuemin", &format!("{MIN_OUTPUT_PX:.0}"));
+    attr(&or, "aria-valuemax", &format!("{or_max:.0}"));
+    attr(&or, "aria-valuenow", &format!("{:.0}", widths.output));
+}
+
+fn reset_pane_widths() {
+    let workspace = get("workspace");
+    if let Ok(html) = workspace.dyn_into::<HtmlElement>() {
+        let style = html.style();
+        let _ = style.remove_property("--pane-editor-col");
+        let _ = style.remove_property("--pane-output-col");
+        let _ = style.remove_property("--pane-resources-col");
+    }
+    if let Some(widths) = current_pane_widths() {
+        let eo_max = (widths.editor + widths.output - MIN_OUTPUT_PX).max(MIN_EDITOR_PX);
+        let eo = get("resizeEditorOutput");
+        attr(&eo, "aria-valuemin", &format!("{MIN_EDITOR_PX:.0}"));
+        attr(&eo, "aria-valuemax", &format!("{eo_max:.0}"));
+        attr(&eo, "aria-valuenow", &format!("{:.0}", widths.editor));
+
+        let or_max = (widths.output + widths.resources - MIN_RESOURCES_PX).max(MIN_OUTPUT_PX);
+        let or = get("resizeOutputResources");
+        attr(&or, "aria-valuemin", &format!("{MIN_OUTPUT_PX:.0}"));
+        attr(&or, "aria-valuemax", &format!("{or_max:.0}"));
+        attr(&or, "aria-valuenow", &format!("{:.0}", widths.output));
+    }
+}
+
+fn handle_resizer_key(resizer_index: u8, e: KeyboardEvent) {
+    let step = if e.shift_key() {
+        KEY_LARGE_STEP_PX
+    } else {
+        KEY_STEP_PX
+    };
+    let delta = match e.key().as_str() {
+        "ArrowLeft" => Some(-step),
+        "ArrowRight" => Some(step),
+        "Home" => Some(-10_000.0),
+        "End" => Some(10_000.0),
+        "Enter" | " " | "0" => {
+            e.prevent_default();
+            reset_pane_widths();
+            return;
+        }
+        _ => None,
+    };
+    if let Some(delta) = delta {
+        e.prevent_default();
+        if let Some(widths) = current_pane_widths() {
+            let next = if resizer_index == 0 {
+                widths.resize_editor_output(delta)
+            } else {
+                widths.resize_output_resources(delta)
+            };
+            apply_pane_widths(next);
+        }
+    }
+}
+
+fn wire_resizers() {
+    for (id, idx) in [("resizeEditorOutput", 0u8), ("resizeOutputResources", 1u8)] {
+        event_id(id, "pointerdown", move |e| {
+            let Some(start_x) = event_client_x(&e) else {
+                return;
+            };
+            let Some(start_widths) = current_pane_widths() else {
+                return;
+            };
+            e.prevent_default();
+            let _ = get(id).class_list().add_1("dragging");
+            DRAG_STATE.with(|d| {
+                *d.borrow_mut() = Some(DragState {
+                    resizer_index: idx,
+                    start_x,
+                    start_widths,
+                });
+            });
+        });
+        event_id(id, "keydown", move |e| {
+            handle_resizer_key(idx, e.unchecked_into());
+        });
+    }
+
+    event(&document(), "pointermove", |e| {
+        let state = DRAG_STATE.with(|d| *d.borrow());
+        let Some(state) = state else {
+            return;
+        };
+        let Some(x) = event_client_x(&e) else {
+            return;
+        };
+        let delta = x - state.start_x;
+        let next = if state.resizer_index == 0 {
+            state.start_widths.resize_editor_output(delta)
+        } else {
+            state.start_widths.resize_output_resources(delta)
+        };
+        apply_pane_widths(next);
+    });
+
+    let end_drag = |_: Event| {
+        let active = DRAG_STATE.with(|d| d.borrow_mut().take());
+        if active.is_some() {
+            let _ = get("resizeEditorOutput").class_list().remove_1("dragging");
+            let _ = get("resizeOutputResources")
+                .class_list()
+                .remove_1("dragging");
+        }
+    };
+    event(&document(), "pointerup", end_drag);
+    event(&document(), "pointercancel", end_drag);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resize_editor_output_respects_min_and_max_bounds() {
+        let start = PaneWidths {
+            editor: 540.0,
+            output: 400.0,
+            resources: 340.0,
+        };
+        let shrunk = start.resize_editor_output(-500.0);
+        assert_eq!(shrunk.editor, MIN_EDITOR_PX);
+        assert_eq!(shrunk.output, 600.0);
+        assert_eq!(shrunk.resources, 340.0);
+
+        let expanded = start.resize_editor_output(500.0);
+        assert_eq!(expanded.editor, 660.0);
+        assert_eq!(expanded.output, MIN_OUTPUT_PX);
+        assert_eq!(expanded.resources, 340.0);
+    }
+
+    #[test]
+    fn resize_output_resources_respects_min_and_max_bounds() {
+        let start = PaneWidths {
+            editor: 540.0,
+            output: 400.0,
+            resources: 340.0,
+        };
+        let shrunk = start.resize_output_resources(-500.0);
+        assert_eq!(shrunk.editor, 540.0);
+        assert_eq!(shrunk.output, MIN_OUTPUT_PX);
+        assert_eq!(shrunk.resources, 460.0);
+
+        let expanded = start.resize_output_resources(500.0);
+        assert_eq!(expanded.editor, 540.0);
+        assert_eq!(expanded.output, 480.0);
+        assert_eq!(expanded.resources, MIN_RESOURCES_PX);
+    }
+
+    #[test]
+    fn resize_is_noop_when_available_width_is_below_minimums() {
+        let tight = PaneWidths {
+            editor: 300.0,
+            output: 250.0,
+            resources: 260.0,
+        };
+        assert_eq!(tight.resize_editor_output(50.0), tight);
+        assert_eq!(tight.resize_output_resources(-50.0), tight);
+    }
 }
