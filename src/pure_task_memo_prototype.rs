@@ -17,6 +17,7 @@ pub struct TaskSpec {
 pub enum TaskError {
     BudgetExhausted,
     NegativeInput,
+    ArithmeticOverflow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,12 +45,18 @@ impl Budget {
     }
 }
 
+fn compute_value(spec: TaskSpec, arg: i64) -> Result<i64, TaskError> {
+    arg.checked_mul(arg)
+        .and_then(|sq| sq.checked_add(i64::from(spec.task_id)))
+        .ok_or(TaskError::ArithmeticOverflow)
+}
+
 pub fn eval_no_cache(spec: TaskSpec, arg: i64, budget: &mut Budget) -> Result<i64, TaskError> {
     if arg < 0 {
         return Err(TaskError::NegativeInput);
     }
     budget.charge(spec.step_cost)?;
-    Ok(arg * arg + i64::from(spec.task_id))
+    compute_value(spec, arg)
 }
 
 #[derive(Debug)]
@@ -115,8 +122,8 @@ impl BoundedMemo {
             return Ok(*val);
         }
 
+        let val = compute_value(spec, arg)?;
         self.misses += 1;
-        let val = arg * arg + i64::from(spec.task_id);
         if self.entries.len() == self.max_entries {
             self.entries.remove(0);
         }
