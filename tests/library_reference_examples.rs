@@ -3,6 +3,8 @@
 // Keep runnable Markdown snippets in the two versioned references checked by
 // the same interpreter used by the playground, under every feature selection.
 fn check_examples(document: &str, expected: &[&str], enabled: bool) {
+    // Normalize checkout line endings before identifying fenced blocks.
+    let document = document.replace("\r\n", "\n");
     let snippets: Vec<_> = document
         .split("\n```vilok\n")
         .skip(1)
@@ -14,6 +16,23 @@ fn check_examples(document: &str, expected: &[&str], enabled: bool) {
         assert_eq!(result.ok, enabled, "{source}\n{}", result.message);
         let expected = if enabled { expected } else { "" };
         assert_eq!(result.output, expected.as_bytes(), "{source}");
+    }
+}
+
+// Git can check out Markdown with CRLF on Windows. Exercise both line
+// endings on the same multi-block program documentation, including a
+// non-ViLok fence that must not be counted.
+#[test]
+fn reference_examples_accept_lf_and_crlf() {
+    let lf = concat!(
+        "Example prose.\n",
+        "```vilok\nshow \"café\"\n```\n",
+        "```sh\necho ignored\n```\n",
+        "```vilok\nshow 2\nshow 3\n```\n",
+    );
+    let crlf = lf.replace('\n', "\r\n");
+    for document in [lf, crlf.as_str()] {
+        check_examples(document, &["café\n", "2\n3\n"], true);
     }
 }
 
