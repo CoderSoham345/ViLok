@@ -1,49 +1,16 @@
 #![forbid(unsafe_code)]
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColumnKind {
-    Int,
-    Text,
-    Bool,
-}
+use vilok::table_prototype::{Cell, Column, ColumnKind, Table, TableBudget};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CellValue {
-    Int(i64),
-    Text(String),
-    Bool(bool),
-}
-
-impl CellValue {
-    pub fn kind(&self) -> ColumnKind {
-        match self {
-            CellValue::Int(_) => ColumnKind::Int,
-            CellValue::Text(_) => ColumnKind::Text,
-            CellValue::Bool(_) => ColumnKind::Bool,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ColumnDef {
-    pub name: String,
-    pub kind: ColumnKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TypedTable {
-    pub schema: Vec<ColumnDef>,
-    pub rows: Vec<Vec<CellValue>>,
-}
-
-pub type PureTaskFn = fn(&[CellValue]) -> Result<CellValue, ProjectionError>;
+/// Trusted toy callback for deriving a scalar `Cell` from a row.
+/// Treated strictly as a prototype fixture callback, not proof of purity.
+pub type DerivedCallback = fn(&[Cell]) -> Result<Cell, ProjectionError>;
 
 #[derive(Debug, Clone)]
 pub struct DerivedTask {
-    pub pure: bool,
     pub output_kind: ColumnKind,
-    pub step_cost_per_row: usize,
-    pub run: PureTaskFn,
+    pub work_cost_per_row: usize,
+    pub run: DerivedCallback,
 }
 
 #[derive(Debug, Clone)]
@@ -61,29 +28,39 @@ pub enum ProjectionItem {
 #[derive(Debug, Clone)]
 pub struct ProjectionSpec {
     pub items: Vec<ProjectionItem>,
-    pub max_steps: usize,
+    pub budget: TableBudget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectionError {
     MissingColumn(String),
     DuplicateColumn(String),
-    ImpureTask(String),
     TypeMismatch {
         column: String,
         expected: ColumnKind,
         actual: ColumnKind,
     },
-    StepBudgetExhausted,
-    ArithmeticOverflow,
+    TableLimit(String),
+    InvalidNumber(String),
 }
 
-/// Immutable projection: borrows `table` and either returns a new `TypedTable`
-/// in `spec.items` order or fails atomically without mutating the input.
-pub fn project_table(
-    table: &TypedTable,
-    spec: &ProjectionSpec,
-) -> Result<TypedTable, ProjectionError> {
+fn cell_kind(cell: &Cell) -> ColumnKind {
+    match cell {
+        Cell::Text(_) => ColumnKind::Text,
+        Cell::Number(_) => ColumnKind::Number,
+        Cell::Flag(_) => ColumnKind::Flag,
+    }
+}
+
+/// Immutable projection over `vilok::table_prototype::Table`.
+/// Reuses `TableBudget` validation and work accounting for both input and output,
+/// failing atomically without mutating the input table.
+pub fn project_table(table: &Table, spec: &ProjectionSpec) -> Result<Table, ProjectionError> {
+    let mut work = 0usize;
+    table
+        .validate_for_budget(spec.budget, &mut work)
+        .map_err(ProjectionError::TableLimit)?;
+
     enum ResolvedItem<'a> {
         CopyCol {
             src_idx: usize,
@@ -101,28 +78,25 @@ pub fn project_table(
         match item {
             ProjectionItem::Select { source, alias } => {
                 let src_idx = table
-                    .schema
+                    .schema()
                     .iter()
                     .position(|c| c.name == *source)
                     .ok_or_else(|| ProjectionError::MissingColumn(source.clone()))?;
                 let out_name = alias.as_deref().unwrap_or(source.as_str()).to_string();
-                if out_schema.iter().any(|c: &ColumnDef| c.name == out_name) {
+                if out_schema.iter().any(|c: &Column| c.name == out_name) {
                     return Err(ProjectionError::DuplicateColumn(out_name));
                 }
-                out_schema.push(ColumnDef {
+                out_schema.push(Column {
                     name: out_name,
-                    kind: table.schema[src_idx].kind,
+                    kind: table.schema()[src_idx].kind,
                 });
                 resolved.push(ResolvedItem::CopyCol { src_idx });
             }
             ProjectionItem::Derive { name, task } => {
-                if !task.pure {
-                    return Err(ProjectionError::ImpureTask(name.clone()));
-                }
-                if out_schema.iter().any(|c: &ColumnDef| c.name == *name) {
+                if out_schema.iter().any(|c: &Column| c.name == *name) {
                     return Err(ProjectionError::DuplicateColumn(name.clone()));
                 }
-                out_schema.push(ColumnDef {
+                out_schema.push(Column {
                     name: name.clone(),
                     kind: task.output_kind,
                 });
@@ -134,38 +108,51 @@ pub fn project_table(
         }
     }
 
-    let mut remaining_steps = spec.max_steps;
-    let mut out_rows = Vec::with_capacity(table.rows.len());
+    let mut output = Table::empty(out_schema, spec.budget).map_err(ProjectionError::TableLimit)?;
 
-    for row in &table.rows {
+    for row in table.rows() {
         let mut new_row = Vec::with_capacity(resolved.len());
         for item in &resolved {
             match item {
                 ResolvedItem::CopyCol { src_idx } => {
+                    work = work.checked_add(1).ok_or_else(|| {
+                        ProjectionError::TableLimit("work budget overflow".to_string())
+                    })?;
+                    if work > spec.budget.max_work {
+                        return Err(ProjectionError::TableLimit(format!(
+                            "work {work} exceeds limit {}",
+                            spec.budget.max_work
+                        )));
+                    }
                     new_row.push(row[*src_idx].clone());
                 }
                 ResolvedItem::DeriveCol { name, task } => {
-                    if task.step_cost_per_row > remaining_steps {
-                        return Err(ProjectionError::StepBudgetExhausted);
+                    work = work.checked_add(task.work_cost_per_row).ok_or_else(|| {
+                        ProjectionError::TableLimit("work budget overflow".to_string())
+                    })?;
+                    if work > spec.budget.max_work {
+                        return Err(ProjectionError::TableLimit(format!(
+                            "work {work} exceeds limit {}",
+                            spec.budget.max_work
+                        )));
                     }
-                    remaining_steps -= task.step_cost_per_row;
                     let val = (task.run)(row)?;
-                    if val.kind() != task.output_kind {
+                    let actual = cell_kind(&val);
+                    if actual != task.output_kind {
                         return Err(ProjectionError::TypeMismatch {
                             column: (*name).to_string(),
                             expected: task.output_kind,
-                            actual: val.kind(),
+                            actual,
                         });
                     }
                     new_row.push(val);
                 }
             }
         }
-        out_rows.push(new_row);
+        output
+            .add_row(new_row, spec.budget)
+            .map_err(ProjectionError::TableLimit)?;
     }
 
-    Ok(TypedTable {
-        schema: out_schema,
-        rows: out_rows,
-    })
+    Ok(output)
 }
