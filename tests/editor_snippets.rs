@@ -137,6 +137,18 @@ fn prepare_catalog(json: &str, approved: &[Case], candidates: &[Case]) -> Result
     if entries.is_empty() {
         return Err("Snippet catalog must not be empty.".into());
     }
+    // Every (name, prefix) pair must appear at most once within each
+    // approval group. Otherwise find() would silently pick its first context.
+    for (group, cases) in [("approved", approved), ("candidate", candidates)] {
+        let mut seen = BTreeSet::new();
+        for &(name, prefix, _) in cases {
+            if !seen.insert((name, prefix)) {
+                return Err(format!(
+                    "{name} ({prefix}): duplicate {group} classification."
+                ));
+            }
+        }
+    }
     let mut groups = Groups::default();
     let mut prefixes = BTreeSet::new();
 
@@ -446,4 +458,29 @@ fn checker_negative_control_rejects_an_expansion_without_its_required_context() 
     let stderr = String::from_utf8_lossy(&output.stderr);
     println!("Negative control: {stderr}");
     assert!(stderr.contains("Line 1:") && stderr.contains("No steps ran."));
+}
+
+#[test]
+fn duplicate_approved_classifications_fail() {
+    let fixture = r#"{"Hello":{"prefix":"hello","body":"show 1"}}"#;
+    let duplicate = &[("Hello", "hello", ""), ("Hello", "hello", "")];
+    assert!(
+        prepare_catalog(fixture, duplicate, &[])
+            .unwrap_err()
+            .contains("duplicate approved classification")
+    );
+}
+
+#[test]
+fn duplicate_candidate_classifications_fail() {
+    let fixture = r#"{"Hello":{"prefix":"hello","body":"show 1"}}"#;
+    let duplicate = &[
+        ("Hello", "hello", ""),
+        ("Hello", "hello", "set value to 1\n"),
+    ];
+    assert!(
+        prepare_catalog(fixture, &[], duplicate)
+            .unwrap_err()
+            .contains("duplicate candidate classification")
+    );
 }
