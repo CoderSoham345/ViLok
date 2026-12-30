@@ -1,23 +1,12 @@
 //! Isolated prototype for checked matrix row and column extraction and atomic replacement (#270).
 //! Zero external dependencies, zero unsafe, no I/O, no new public syntax.
 
-use crate::decimal::Decimal;
-use crate::matrix_prototype::Matrix;
+use vilok::decimal::Decimal;
+use vilok::matrix_prototype::Matrix;
 
 /// Extract row `row` (1-based) as an owned `Vec<Decimal>` with no aliasing.
 pub fn extract_row(matrix: &Matrix, row: usize) -> Result<Vec<Decimal>, String> {
-    if row == 0 || row > matrix.rows() {
-        return Err(format!(
-            "row {row} is out of bounds for matrix with {} row(s)",
-            matrix.rows()
-        ));
-    }
-    let cols = matrix.columns();
-    let mut out = Vec::with_capacity(cols);
-    for col in 1..=cols {
-        out.push(matrix.get(row, col)?);
-    }
-    Ok(out)
+    matrix.row(row)
 }
 
 /// Extract column `column` (1-based) as an owned `Vec<Decimal>` with no aliasing.

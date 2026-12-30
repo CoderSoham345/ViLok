@@ -1,8 +1,11 @@
 #![forbid(unsafe_code)]
 
+#[path = "../src/matrix_row_col_prototype.rs"]
+mod matrix_row_col_prototype;
+
+use matrix_row_col_prototype::{extract_column, extract_row, replace_column, replace_row};
 use vilok::decimal::Decimal;
 use vilok::matrix_prototype::{Matrix, MatrixLimits};
-use vilok::matrix_row_col_prototype::{extract_column, extract_row, replace_column, replace_row};
 
 fn dec(n: i64) -> Decimal {
     Decimal::from(n)
