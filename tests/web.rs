@@ -701,3 +701,77 @@ fn second_text_slice_is_highlighted() {
             .any(|t| t.kind == "kw" && t.text == "trimmed")
     );
 }
+
+#[test]
+fn contribute_page_guides_first_contribution_with_static_links_and_boundaries() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let work = temp_dir("contribute");
+    let dist = work.join("dist");
+    site::build_site(&root, &dist, None).unwrap();
+    let html = fs::read_to_string(dist.join("contribute/index.html")).unwrap();
+
+    // Accessible step navigation and matching landmark sections.
+    assert!(html.contains("<nav class=\"card-actions\" aria-label=\"First contribution steps\">"));
+    assert!(html.contains(
+        "<nav class=\"card-actions\" aria-label=\"Difficulty labels and project board\">"
+    ));
+    assert!(html.contains("<h2 id=\"ai-workflow-heading\">4. AI-assisted workflow</h2>"));
+    assert!(html.contains("<h3>Copyable AI prompt</h3>"));
+    assert!(html.contains("<h3>Using AI on contributions</h3>"));
+    for id in [
+        "choose-track",
+        "assignment-review",
+        "boundaries",
+        "ai-workflow",
+    ] {
+        assert!(
+            html.contains(&format!("href=\"#{id}\"")),
+            "missing jump link #{id}"
+        );
+        assert!(
+            html.contains(&format!("id=\"{id}\"")),
+            "missing section #{id}"
+        );
+    }
+
+    // Anchored sections clear the sticky header when jumped to via fragment links.
+    let css = fs::read_to_string(dist.join("assets/styles.css")).unwrap();
+    assert!(css.contains("scroll-margin-block-start: 76px"));
+
+    // Track cards and existing GitHub issue list links (static, no API calls).
+    for expected in [
+        "Docs &amp; guides",
+        "Examples",
+        "Website &amp; Rust UI",
+        "https://github.com/sazid63/ViLok/issues?q=is%3Aissue%20is%3Aopen%20label%3Adocumentation",
+        "https://github.com/sazid63/ViLok/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22",
+        "https://github.com/sazid63/ViLok/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22",
+        "https://github.com/sazid63/ViLok/issues?q=is%3Aissue%20is%3Aopen%20label%3Aaccessibility",
+        "https://github.com/sazid63/ViLok/labels/level%201",
+        "https://github.com/sazid63/ViLok/labels/level%202",
+        "https://github.com/sazid63/ViLok/labels/level%203",
+        "https://github.com/sazid63/ViLok/blob/main/CONTRIBUTING.md",
+        "https://github.com/users/sazid63/projects/2/views/1",
+        "href=\"/docs/guide/\"",
+        "href=\"/docs/state/\"",
+        "href=\"/docs/decisions/\"",
+        "href=\"/examples/\"",
+        "href=\"/playground/\"",
+    ] {
+        assert!(
+            html.contains(expected),
+            "missing expected content: {expected}"
+        );
+    }
+
+    // Assignment/review flow, boundaries, AI prompt preserved, and forbidden patterns absent.
+    assert!(html.contains("no point guarantees"));
+    assert!(html.contains("role=\"note\""));
+    assert!(html.contains("No tracked JavaScript/TypeScript"));
+    assert!(html.contains("Copyable AI prompt"));
+    assert!(html.contains("cargo test --locked"));
+    assert!(!html.contains("api.github.com"));
+    assert!(!html.contains("vilok.wasm"));
+
+    let _ = fs::remove_dir_all(&work);
+}

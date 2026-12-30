@@ -416,6 +416,10 @@ main {
   padding: var(--space-6) 0;
 }
 
+section[id] {
+  scroll-margin-block-start: 76px;
+}
+
 .section-alt {
   background: var(--bg-elevated);
   border-top: 1px solid var(--border);
