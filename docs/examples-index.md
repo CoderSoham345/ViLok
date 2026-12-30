@@ -38,7 +38,7 @@ interpreter but not yet approved as stable language behavior.
 | [restaurant-billing.vilok](../examples/restaurant-billing.vilok) | Stable | Subtotal, tax and total |
 | [room-paint-calculator.vilok](../examples/room-paint-calculator.vilok) | Stable | Explicit units, decimal arithmetic, rounding and paint quantity calculation |
 | [word-frequency.vilok](../examples/word-frequency.vilok) | Candidate ([decisions](decisions.md)) | Splitting and counting list values |
-| [workshop-attendees.vilok](../examples/workshop-attendees.vilok) | Candidate ([sets](sets.md)) | Unique workshop attendees with a scalar set |
+| [workshop-attendees.vilok](../examples/workshop-attendees.vilok) | Stable ([sets](sets.md)) | Unique workshop attendees with a scalar set |
 | [todo-list.vilok](../examples/todo-list.vilok) | Candidate ([decisions](decisions.md)) | Adding, replacing and removing list items |
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
@@ -77,3 +77,18 @@ These quantities are fictional arithmetic fixtures, not a tested recipe.
 - [Immutable nested values](design/nested-values-preview.vilok) — ragged typed groups and one-based paths.
 - [BigDecimal](../examples/candidates/big-decimal.vilok) — exact high precision and explicit rounding.
 - [Combined collections and BigDecimal](../examples/candidates/combined-source-preview.vilok) — all three and approved numeric statistics. Historical file names are retained for compatibility.
+
+## `workshop-attendees.vilok` sample output
+
+```text
+set of text ["Asha", "Ravi", "Meera"]
+3
+true
+set of text ["Asha", "Ravi", "Meera"]
+```
+
+
+
+
+
+
