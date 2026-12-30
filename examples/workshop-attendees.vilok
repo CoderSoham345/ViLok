@@ -1,6 +1,6 @@
-# Status: Stable
-# Feature: sets (docs/sets.md)
-# Duplicate registrations collapse into one entry per attendee.
+note Status: Stable
+note Feature: sets (docs/sets.md)
+note Duplicate registrations collapse into one entry per attendee.
 
 set attendees to empty set of text
 add "Asha" to attendees
