@@ -92,7 +92,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -487,7 +487,13 @@ body {
   color: transparent;
   caret-color: var(--text);
   resize: none;
-  outline: none;
+}
+
+/* Keep the ring inside the clipped editor and tab strips. */
+.code-editor:focus-visible,
+.rtab:focus-visible,
+.tab-btn:focus-visible {
+  outline-offset: -3px;
 }
 
 .tok-string { color: var(--tok-string); }
