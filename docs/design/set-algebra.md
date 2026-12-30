@@ -10,4 +10,4 @@ Proposes `union`, `intersection`, and `difference` for the approved homogeneous 
   - `intersection(a, b)`: elements of `a` that also appear in `b`, in `a`'s insertion order.
   - `difference(a, b)`: elements of `a` that do not appear in `b`, in `a`'s insertion order.
 - **Duplicate behavior & immutability**: Inputs are never mutated; outputs are new `BoundedSet` values with canonicalized, duplicate-free elements.
-- **Bounded limits**: Output capacity is bounded by `a.limits()` (`SetLimits`); exceeding `max_items` during `union` fails cleanly without partial state escaping.
+- **Bounded limits**: Output capacity and text-length budgets are inherited from the left operand via `a.max_items()` and `a.max_text_len()`. Exceeding `max_items()` or encountering a RHS text item exceeding `a.max_text_len()` during `union` returns an error cleanly without partial state escaping.

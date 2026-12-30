@@ -1,0 +1,27 @@
+note Track fictional stock counts with a typed number dictionary.
+note Expected output:
+note Notebook stock: 12
+note Items in insertion order:
+note notebook
+note pencil
+note ruler
+note Eraser is not in stock.
+set stock to an empty dictionary of number
+set key "notebook" of stock to 8
+set key "pencil" of stock to 20
+set key "ruler" of stock to 5
+note Setting an existing key replaces its value but keeps its position.
+set key "notebook" of stock to 12
+set notebook_stock to value of key "notebook" in stock
+show "Notebook stock:" with notebook_stock
+set items to keys of stock
+show "Items in insertion order:"
+show item 1 of items
+show item 2 of items
+show item 3 of items
+try
+    set eraser_stock to value of key "eraser" in stock
+    show "Eraser stock:" with eraser_stock
+otherwise
+    show "Eraser is not in stock."
+end try
