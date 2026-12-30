@@ -8,48 +8,41 @@ pub enum CorpusCategory {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FeatureSet {
-    pub legacy_aliases: bool,
-    pub proposal_syntax: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CorpusCase<'a> {
     pub id: &'a str,
     pub version: &'a str,
     pub category: CorpusCategory,
     pub source: &'a str,
-    pub expected_output: Option<&'a str>,
-    pub expected_diagnostic: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EvalOutcome<'a> {
-    pub output: Option<&'a str>,
-    pub diagnostic: Option<&'a str>,
+pub enum ExpectedOutcome<'a> {
+    Accepted,
+    RejectedContaining(&'a str),
 }
 
-pub fn evaluate_case<'a>(case: &CorpusCase<'a>, features: FeatureSet) -> EvalOutcome<'a> {
-    match case.category {
-        CorpusCategory::ApprovedGrammar => EvalOutcome {
-            output: case.expected_output,
-            diagnostic: None,
-        },
-        CorpusCategory::LegacyAlias if features.legacy_aliases => EvalOutcome {
-            output: case.expected_output,
-            diagnostic: case.expected_diagnostic,
-        },
-        CorpusCategory::LegacyAlias => EvalOutcome {
-            output: None,
-            diagnostic: Some("legacy alias disabled by feature set"),
-        },
-        CorpusCategory::DisabledProposal if !features.proposal_syntax => EvalOutcome {
-            output: None,
-            diagnostic: case.expected_diagnostic,
-        },
-        CorpusCategory::DisabledProposal => EvalOutcome {
-            output: None,
-            diagnostic: Some("proposal syntax remains unapproved"),
-        },
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObservedOutcome {
+    Accepted,
+    Rejected(String),
+}
+
+/// Independently observes ViLok's real checker outcome for `case.source`.
+/// Does not echo or inspect any expected outcome.
+pub fn observe_source(case: &CorpusCase<'_>) -> ObservedOutcome {
+    match vilok::engine::check(case.source) {
+        Ok(_) => ObservedOutcome::Accepted,
+        Err(diag) => ObservedOutcome::Rejected(diag),
+    }
+}
+
+/// Compares an independently observed outcome against a separately stored expectation.
+pub fn matches_expectation(observed: &ObservedOutcome, expected: &ExpectedOutcome<'_>) -> bool {
+    match (observed, expected) {
+        (ObservedOutcome::Accepted, ExpectedOutcome::Accepted) => true,
+        (ObservedOutcome::Rejected(actual), ExpectedOutcome::RejectedContaining(needle)) => {
+            actual.contains(needle)
+        }
+        _ => false,
     }
 }

@@ -4,85 +4,66 @@
 mod versioned_compatibility_corpus_prototype;
 
 use versioned_compatibility_corpus_prototype::{
-    CorpusCase, CorpusCategory, FeatureSet, evaluate_case,
+    CorpusCase, CorpusCategory, ExpectedOutcome, ObservedOutcome, matches_expectation,
+    observe_source,
 };
 
 #[test]
-fn approved_grammar_is_stable_across_feature_sets() {
+fn approved_vilok_source_is_accepted_by_engine_check() {
     let case = CorpusCase {
         id: "approved-001",
         version: "0.2",
         category: CorpusCategory::ApprovedGrammar,
-        source: "let x = 1",
-        expected_output: Some("1"),
-        expected_diagnostic: None,
+        source: "show \"ok\"",
     };
-    for legacy_aliases in [false, true] {
-        for proposal_syntax in [false, true] {
-            let out = evaluate_case(
-                &case,
-                FeatureSet {
-                    legacy_aliases,
-                    proposal_syntax,
-                },
-            );
-            assert_eq!(out.output, Some("1"));
-            assert_eq!(out.diagnostic, None);
-        }
-    }
+    let observed = observe_source(&case);
+    assert!(
+        matches_expectation(&observed, &ExpectedOutcome::Accepted),
+        "unexpected observation: {observed:?}"
+    );
 }
 
 #[test]
-fn legacy_alias_respects_feature_flag() {
+fn documented_legacy_alias_is_checked_by_engine() {
     let case = CorpusCase {
         id: "legacy-001",
         version: "0.2",
         category: CorpusCategory::LegacyAlias,
-        source: "old_name 1",
-        expected_output: Some("1"),
-        expected_diagnostic: Some("deprecation: legacy alias used"),
+        source: "count from 1 to 2 as n\n  stop repeating\nend count",
     };
-    let enabled = evaluate_case(
-        &case,
-        FeatureSet {
-            legacy_aliases: true,
-            proposal_syntax: false,
-        },
-    );
-    assert_eq!(enabled.output, Some("1"));
-    assert_eq!(enabled.diagnostic, Some("deprecation: legacy alias used"));
-
-    let disabled = evaluate_case(
-        &case,
-        FeatureSet {
-            legacy_aliases: false,
-            proposal_syntax: false,
-        },
-    );
-    assert_eq!(disabled.output, None);
-    assert_eq!(
-        disabled.diagnostic,
-        Some("legacy alias disabled by feature set")
+    let observed = observe_source(&case);
+    assert!(
+        matches_expectation(&observed, &ExpectedOutcome::Accepted),
+        "expected documented legacy alias to be accepted, got: {observed:?}"
     );
 }
 
 #[test]
-fn disabled_proposal_syntax_is_rejected() {
+fn disabled_proposal_syntax_is_rejected_by_engine_check() {
     let case = CorpusCase {
         id: "proposal-001",
         version: "0.2",
         category: CorpusCategory::DisabledProposal,
         source: "choose x when 1",
-        expected_output: None,
-        expected_diagnostic: Some("error: proposal syntax disabled"),
     };
-    let out = evaluate_case(
-        &case,
-        FeatureSet {
-            legacy_aliases: false,
-            proposal_syntax: false,
-        },
+    let observed = observe_source(&case);
+    assert!(
+        matches!(observed, ObservedOutcome::Rejected(_)),
+        "expected proposal syntax to be rejected, got: {observed:?}"
     );
-    assert_eq!(out.output, None);
-    assert_eq!(out.diagnostic, Some("error: proposal syntax disabled"));
+}
+
+#[test]
+fn negative_control_wrong_expectation_fails_comparison() {
+    let case = CorpusCase {
+        id: "neg-001",
+        version: "0.2",
+        category: CorpusCategory::ApprovedGrammar,
+        source: "show \"ok\"",
+    };
+    let observed = observe_source(&case);
+    assert!(!matches_expectation(
+        &observed,
+        &ExpectedOutcome::RejectedContaining("deliberately wrong expectation")
+    ));
 }
