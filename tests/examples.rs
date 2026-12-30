@@ -91,6 +91,16 @@ fn measurement_conversion_example_runs() {
 }
 
 #[test]
+fn stock_count_example_runs() {
+    let output = run("stock-count.vilok", b"");
+    assert_success(&output);
+    assert_eq!(
+        text(&output.stdout),
+        "Notebook stock: 12\nItems in insertion order:\nnotebook\npencil\nruler\nEraser is not in stock.\n"
+    );
+}
+
+#[test]
 fn candidate_score_report_combines_core_syntax_without_modifying_the_input() {
     let output = run("candidate-score-report.vilok", b"");
     assert_success(&output);

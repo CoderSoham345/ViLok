@@ -42,6 +42,7 @@ interpreter but not yet approved as stable language behavior.
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
 | [measurement-conversion.vilok](../examples/measurement-conversion.vilok) | Stable | Fixed tuple returned by a task and atomic unpack of a number and unit |
+| [stock-count.vilok](../examples/stock-count.vilok) | Stable | Typed number dictionary, key replacement, insertion order and missing-key handling |
 
 ### Try the recipe scaling example
 
@@ -83,6 +84,24 @@ Sample output:
 ```text
 Converted length: 250
 Unit: cm
+```
+
+### Try the dictionary stock-count example
+
+Run `vilok run examples/stock-count.vilok`. It needs no input. The fictional
+stock counts show that setting the `notebook` key again replaces its value
+while keeping it first in insertion order, and a missing `eraser` key is
+handled with `try`.
+
+Expected output:
+
+```text
+Notebook stock: 12
+Items in insertion order:
+notebook
+pencil
+ruler
+Eraser is not in stock.
 ```
 
 ### Additional approved source examples
