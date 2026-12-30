@@ -41,6 +41,7 @@ interpreter but not yet approved as stable language behavior.
 | [todo-list.vilok](../examples/todo-list.vilok) | Candidate ([decisions](decisions.md)) | Adding, replacing and removing list items |
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
+| [measurement-conversion.vilok](../examples/measurement-conversion.vilok) | Candidate ([decisions](decisions.md)) | Fixed tuple returned by a task and atomic unpack of a number and unit |
 
 ### Try the recipe scaling example
 
@@ -69,6 +70,20 @@ Sugar (g): 18.75
 Try `3` and `2` instead for fractional quantities. If either count is zero
 or negative, the example prints a validation message without dividing.
 These quantities are fictional arithmetic fixtures, not a tested recipe.
+
+### Try the measurement-conversion tuple example
+
+Run `vilok run examples/measurement-conversion.vilok`. It needs no input.
+A task returns a fixed tuple holding a converted number and its unit, and
+the example unpacks both values into existing names together, so the number
+and unit stay paired.
+
+Sample output:
+
+```text
+Converted length: 250
+Unit: cm
+```
 
 ### Additional approved source examples
 
