@@ -32,6 +32,8 @@ fn extract_row_and_column_return_owned_values_without_aliasing() {
 
     replace_row(&mut m, 1, &[dec(10), dec(20), dec(30)]).unwrap();
     assert_eq!(c2, vec![dec(2), dec(5)]);
+    assert_eq!(extract_row(&m, 1).unwrap(), vec![dec(10), dec(20), dec(30)]);
+    assert_eq!(extract_row(&m, 2).unwrap(), vec![dec(4), dec(5), dec(6)]);
 }
 
 #[test]
@@ -52,4 +54,8 @@ fn replace_row_and_column_are_atomic_on_bounds_and_shape_errors() {
 
     replace_column(&mut m, 3, &[dec(30), dec(60)]).unwrap();
     assert_eq!(extract_column(&m, 3).unwrap(), vec![dec(30), dec(60)]);
+    assert_eq!(extract_column(&m, 1).unwrap(), vec![dec(1), dec(4)]);
+    assert_eq!(extract_column(&m, 2).unwrap(), vec![dec(2), dec(5)]);
+    assert_eq!(extract_row(&m, 1).unwrap(), vec![dec(1), dec(2), dec(30)]);
+    assert_eq!(extract_row(&m, 2).unwrap(), vec![dec(4), dec(5), dec(60)]);
 }
