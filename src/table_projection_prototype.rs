@@ -53,13 +53,22 @@ fn cell_kind(cell: &Cell) -> ColumnKind {
 }
 
 /// Immutable projection over `vilok::table_prototype::Table`.
-/// Reuses `TableBudget` validation and work accounting for both input and output,
-/// failing atomically without mutating the input table.
+/// Reuses `TableBudget` validation and cumulative `work` accounting across input
+/// validation, projection, and `Table::add_rows_with_work`, failing atomically
+/// without mutating the input table.
 pub fn project_table(table: &Table, spec: &ProjectionSpec) -> Result<Table, ProjectionError> {
     let mut work = 0usize;
     table
         .validate_for_budget(spec.budget, &mut work)
         .map_err(ProjectionError::TableLimit)?;
+
+    if spec.items.len() > spec.budget.max_columns {
+        return Err(ProjectionError::TableLimit(format!(
+            "projection column count {} exceeds limit {}",
+            spec.items.len(),
+            spec.budget.max_columns
+        )));
+    }
 
     enum ResolvedItem<'a> {
         CopyCol {
@@ -108,7 +117,7 @@ pub fn project_table(table: &Table, spec: &ProjectionSpec) -> Result<Table, Proj
         }
     }
 
-    let mut output = Table::empty(out_schema, spec.budget).map_err(ProjectionError::TableLimit)?;
+    let mut out_rows = Vec::with_capacity(table.rows().len());
 
     for row in table.rows() {
         let mut new_row = Vec::with_capacity(resolved.len());
@@ -149,10 +158,13 @@ pub fn project_table(table: &Table, spec: &ProjectionSpec) -> Result<Table, Proj
                 }
             }
         }
-        output
-            .add_row(new_row, spec.budget)
-            .map_err(ProjectionError::TableLimit)?;
+        out_rows.push(new_row);
     }
+
+    let mut output = Table::empty(out_schema, spec.budget).map_err(ProjectionError::TableLimit)?;
+    output
+        .add_rows_with_work(out_rows, spec.budget, &mut work)
+        .map_err(ProjectionError::TableLimit)?;
 
     Ok(output)
 }

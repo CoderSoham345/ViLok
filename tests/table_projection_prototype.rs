@@ -173,7 +173,7 @@ fn schema_validation_rejects_missing_duplicate_and_type_mismatch() {
 }
 
 #[test]
-fn budget_rejection_fails_atomically_on_cell_and_work_limits() {
+fn budget_rejection_fails_atomically_on_cell_column_and_cumulative_work_limits() {
     let input = sample_table(TableBudget::default());
     let snapshot = input.clone();
 
@@ -193,22 +193,45 @@ fn budget_rejection_fails_atomically_on_cell_and_work_limits() {
     ));
     assert_eq!(input, snapshot);
 
-    let tight_work = ProjectionSpec {
-        items: vec![ProjectionItem::Derive {
-            name: "exact_price".to_string(),
-            task: DerivedTask {
-                output_kind: ColumnKind::Number,
-                work_cost_per_row: 100,
-                run: exact_price_copy,
+    let tight_columns = ProjectionSpec {
+        items: vec![
+            ProjectionItem::Select {
+                source: "item".to_string(),
+                alias: Some("c1".to_string()),
             },
-        }],
+            ProjectionItem::Select {
+                source: "price".to_string(),
+                alias: Some("c2".to_string()),
+            },
+        ],
         budget: TableBudget {
-            max_work: 50,
+            max_columns: 1,
             ..TableBudget::default()
         },
     };
     assert!(matches!(
-        project_table(&input, &tight_work),
+        project_table(&input, &tight_columns),
+        Err(ProjectionError::TableLimit(_))
+    ));
+    assert_eq!(input, snapshot);
+
+    // Input validation + 1 row fits under max_work, but 2 rows cumulatively exceed it.
+    let cumulative_work = ProjectionSpec {
+        items: vec![ProjectionItem::Derive {
+            name: "exact_price".to_string(),
+            task: DerivedTask {
+                output_kind: ColumnKind::Number,
+                work_cost_per_row: 10,
+                run: exact_price_copy,
+            },
+        }],
+        budget: TableBudget {
+            max_work: 25,
+            ..TableBudget::default()
+        },
+    };
+    assert!(matches!(
+        project_table(&input, &cumulative_work),
         Err(ProjectionError::TableLimit(_))
     ));
     assert_eq!(input, snapshot);
