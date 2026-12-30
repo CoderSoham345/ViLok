@@ -1,12 +1,16 @@
 # Versioned Compatibility Corpus (Proposal)
 
-Part of #277.
+Part of #277 (checker-only first slice; runtime output and actual feature-combination fixtures remain later work).
 
 ## Goal
 Define a versioned compatibility corpus of canonical source, independently observed diagnostics/acceptance outcomes, and separately stored expectations for:
 - Approved ViLok grammar
 - Documented legacy compatibility aliases (`stop repeating`, `skip this item`, `count from ... to ... as place`)
 - Explicitly disabled proposal-only syntax (for example `choose x when 1`)
+
+## Scope of This Slice
+- **Included now (checker-only first slice):** observes `vilok::engine::check(source)` acceptance/rejection and compares against separately stored expectations.
+- **Later work:** runtime output observation and actual multi-feature Cargo combination fixtures.
 
 ## Real vs. Proposal-Only Feature Combinations
 - **Real Cargo feature flags** (enabled by default in `Cargo.toml`, opt-out via `--no-default-features`): `candidate-dictionaries`, `candidate-tables`, `candidate-tuples`, `candidate-sets`, `candidate-queues`.

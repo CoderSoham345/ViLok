@@ -4,8 +4,7 @@
 mod versioned_compatibility_corpus_prototype;
 
 use versioned_compatibility_corpus_prototype::{
-    CorpusCase, CorpusCategory, ExpectedOutcome, ObservedOutcome, matches_expectation,
-    observe_source,
+    CorpusCase, CorpusCategory, ExpectedOutcome, matches_expectation, observe_source,
 };
 
 #[test]
@@ -46,10 +45,13 @@ fn disabled_proposal_syntax_is_rejected_by_engine_check() {
         category: CorpusCategory::DisabledProposal,
         source: "choose x when 1",
     };
+    let expected = ExpectedOutcome::RejectedContaining(
+        "Line 1: Start with 'set', 'keep', 'show', 'ask', 'if', 'repeat', 'while', 'for', 'try', 'fail', 'add', 'remove', 'replace', 'break', 'continue', 'note' or 'task'.",
+    );
     let observed = observe_source(&case);
     assert!(
-        matches!(observed, ObservedOutcome::Rejected(_)),
-        "expected proposal syntax to be rejected, got: {observed:?}"
+        matches_expectation(&observed, &expected),
+        "expected diagnostic matching {expected:?}, got: {observed:?}"
     );
 }
 
