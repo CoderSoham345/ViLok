@@ -30,10 +30,48 @@
 
     <div class="toolbar-right">
       <button id="themeBtn" class="btn btn-ghost" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">Theme</button>
+      <button id="shortcutsBtn" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="shortcutsPanel">Shortcuts</button>
       <button id="settingsBtn" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="settingsPanel">Settings</button>
       <a class="btn btn-ghost" href="https://github.com/sazid63/ViLok" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </header>
+
+  <div id="shortcutsPanel" class="shortcuts-panel" hidden role="region" aria-labelledby="shortcutsTitle">
+    <div class="shortcuts-header">
+      <span id="shortcutsTitle" class="shortcuts-title">Keyboard shortcuts</span>
+      <button id="shortcutsCloseBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Close keyboard shortcuts panel">Close</button>
+    </div>
+    <dl class="shortcuts-list">
+      <div class="shortcut-item">
+        <dt>Check program</dt>
+        <dd><kbd>F8</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Check and run program</dt>
+        <dd><kbd id="runShortcutKey">Ctrl+Enter</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Stop running program</dt>
+        <dd><kbd>Esc</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Find next match (Find bar)</dt>
+        <dd><kbd>Enter</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Indent line (editor)</dt>
+        <dd><kbd>Tab</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Outdent line (editor)</dt>
+        <dd><kbd>Shift+Tab</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Auto-indent new line (editor)</dt>
+        <dd><kbd>Enter</kbd></dd>
+      </div>
+    </dl>
+  </div>
 
   <div id="settingsPanel" class="settings-panel" hidden role="region" aria-label="Playground settings">
     <div class="settings-row">
