@@ -1,0 +1,14 @@
+# Status: Candidate
+# Feature: sets (docs/sets.md)
+# Duplicate registrations collapse into one entry per attendee.
+
+task main:
+    let attendees be set of text with "Asha", "Ravi", "Asha", "Meera", "Ravi"
+    show "Unique attendees: " + join sorted attendees with ", "
+    show "Attendee count: " + size of attendees
+    show "Asha registered: " + ("Asha" in attendees)
+
+    let late be set of text with "Meera", "Kabir"
+    let everyone be attendees union late
+    show "After late registrations: " + join sorted everyone with ", "
+    show "Final count: " + size of everyone
