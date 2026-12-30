@@ -775,3 +775,68 @@ fn contribute_page_guides_first_contribution_with_static_links_and_boundaries() 
 
     let _ = fs::remove_dir_all(&work);
 }
+
+#[test]
+fn playground_output_wrap_control_and_long_line_styles() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
+    let css = fs::read_to_string(root.join("playground/src/styles.css")).unwrap();
+    let ui = fs::read_to_string(root.join("web-ui/src/playground.rs")).unwrap();
+
+    // Explicit accessible toggle wired to #terminal without replacing Copy/Clear.
+    assert!(html.contains("id=\"wrapOutputBtn\""));
+    assert!(html.contains("aria-pressed=\"true\""));
+    assert!(html.contains("aria-controls=\"terminal\""));
+    assert!(html.contains("id=\"copyOutputBtn\""));
+    assert!(html.contains("id=\"clearOutputBtn\""));
+
+    // Terminal stays horizontally contained on desktop and narrow/mobile widths.
+    let term_block = css
+        .split(".terminal {")
+        .nth(1)
+        .unwrap()
+        .split('}')
+        .next()
+        .unwrap();
+    assert!(term_block.contains("min-width: 0;"));
+    assert!(term_block.contains("overflow-x: auto;"));
+    assert!(term_block.contains("overflow-y: auto;"));
+
+    let line_block = css
+        .split(".term-line {")
+        .nth(1)
+        .unwrap()
+        .split('}')
+        .next()
+        .unwrap();
+    assert!(line_block.contains("white-space: pre-wrap;"));
+    assert!(line_block.contains("overflow-wrap: anywhere;"));
+
+    let nowrap_block = css
+        .split(".terminal.no-wrap .term-line {")
+        .nth(1)
+        .unwrap()
+        .split('}')
+        .next()
+        .unwrap();
+    assert!(nowrap_block.contains("white-space: pre;"));
+    assert!(nowrap_block.contains("word-break: normal;"));
+    assert!(nowrap_block.contains("overflow-wrap: normal;"));
+    assert!(nowrap_block.contains("width: max-content;"));
+
+    // Handler only toggles CSS class & button state; copy history remains exact.
+    assert!(ui.contains("event_id(\"wrapOutputBtn\", \"click\""));
+    assert!(ui.contains("toggle(&terminal, \"no-wrap\", !wrap)"));
+    assert!(ui.contains("s.borrow().history.join(\"\\n\")"));
+
+    // Exact long unbroken ASCII and Unicode output is preserved in plain text.
+    let long_ascii = "a".repeat(240);
+    let long_unicode = "मुंबई-प्रवास-😀".repeat(20);
+    let res = run(
+        &format!("show \"{long_ascii}\"\nshow \"{long_unicode}\""),
+        "",
+    );
+    assert!(res.ok, "{}", res.message);
+    let text = String::from_utf8(res.output).unwrap();
+    assert_eq!(text, format!("{long_ascii}\n{long_unicode}\n"));
+}
