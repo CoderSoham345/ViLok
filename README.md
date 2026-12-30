@@ -80,6 +80,8 @@ The checker examines all paths before the first question. The runner also limits
 
 ## Help build ViLok
 
+If you like what we're building, consider starring ViLok to help others discover it.
+
 You don't need to know Rust to help. Try the quiz, change a question, and tell us the exact line where you got stuck. A short program, the message it printed and what you expected are useful feedback in [Discussions](https://github.com/sazid63/ViLok/discussions).
 
 For a code or docs change, pick an unclaimed [good first issue](https://github.com/sazid63/ViLok/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or a Ready task on the [project board](https://github.com/users/sazid63/projects/2/views/1). Read the [contributor guide](CONTRIBUTING.md), check the latest comments, and describe your plan before starting. Winter of Code Social participants can find the [registration and project forum here](CONTRIBUTING.md#winter-of-code-social-2026). If you use AI assistance, disclose it in your PR and check the diff yourself. Coding assistants should start with [AGENTS.md](AGENTS.md).
