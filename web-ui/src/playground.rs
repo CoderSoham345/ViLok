@@ -931,6 +931,14 @@ fn wire() {
             render_editor();
         }
     });
+    event_id("wrapOutputBtn", "click", |_| {
+        let btn = get("wrapOutputBtn");
+        let terminal = get("terminal");
+        let wrap = btn.get_attribute("aria-pressed").as_deref() != Some("true");
+        toggle(&terminal, "no-wrap", !wrap);
+        attr(&btn, "aria-pressed", if wrap { "true" } else { "false" });
+        btn.set_text_content(Some(if wrap { "Wrap: On" } else { "Wrap: Off" }));
+    });
     event_id("copyOutputBtn", "click", |_| {
         copy(STATE.with(|s| s.borrow().history.join("\n")), |ok| {
             term(
