@@ -1,0 +1,3 @@
+note expect check error: is a number, so it cannot be a name
+set 2.5 to 1
+show 1

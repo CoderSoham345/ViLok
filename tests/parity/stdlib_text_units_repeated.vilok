@@ -1,0 +1,8 @@
+set label to "a茶b"
+show library text.slice using label, 2, 2
+show library text.find using label, "茶"
+set mass to library units.quantity using 2500, "g"
+set kg to library units.convert using mass, "kg"
+show library units.magnitude using kg
+set grams to library units.convert using kg, "g"
+show library units.magnitude using grams

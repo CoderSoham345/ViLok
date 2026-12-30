@@ -1,0 +1,2 @@
+note expect check error: Write numbers without commas
+set 1,000 to 1

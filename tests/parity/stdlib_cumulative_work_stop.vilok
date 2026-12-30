@@ -1,0 +1,10 @@
+set sample to "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+set pattern to "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+try
+    repeat 600 times
+        set match_result to library text.matches using sample, pattern
+    end repeat
+otherwise
+    show "RECOVERED"
+end try
+show "COMPLETED"

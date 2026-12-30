@@ -12,6 +12,7 @@ These notes record what was measured and tested on the merged host budget layer 
 | Host budget boundaries, joined-text cap and recovery in the browser runner | `tests/web.rs`, `src/web/play.rs`, `web-ui/src/ingress.rs` and the WASM entry points in `src/wasm.rs` |
 | Default deny, typed operations, create versus overwrite, both ends of moves, per-action approval and same-scope batches, approval expiry, unattended refusal, script input cannot approve, path traversal, sibling prefix, case and Unicode, Windows device/UNC/ADS names, symlinks, junctions, links loops, directory swap and file change races, refusal keeps files | `src/permission/tests.rs` |
 | Malformed source, unmatched quotes, mixed signs, deep blocks and brackets, overflow, negative repeat, output growth and retry exits | existing `src/engine/tests.rs`, `tests/diagnostics.rs`, plus budget tests above |
+| Seeded fuzzing of mutated and generated programs, hostile answer streams and raw source bytes; no panic, budget escape or run-to-run difference; deepest allowed nesting fits the 1 MiB WebAssembly stack in release builds | `tests/adversarial_fuzz.rs`, `tests/fuzz-corpus/`, see [adversarial fuzz testing](fuzzing.md) |
 
 ## Isolated read-only capability proof
 
