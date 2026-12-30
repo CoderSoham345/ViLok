@@ -1,7 +1,11 @@
-#[path = "../src/versioned_compatibility_corpus_prototype.rs"]
-mod corpus;
+#![forbid(unsafe_code)]
 
-use corpus::{CorpusCase, CorpusCategory, FeatureSet, evaluate_case};
+#[path = "../src/versioned_compatibility_corpus_prototype.rs"]
+mod versioned_compatibility_corpus_prototype;
+
+use versioned_compatibility_corpus_prototype::{
+    CorpusCase, CorpusCategory, FeatureSet, evaluate_case,
+};
 
 #[test]
 fn approved_grammar_is_stable_across_feature_sets() {
