@@ -213,7 +213,17 @@ impl Table {
         row.to_i64()
             .and_then(|n| usize::try_from(n).ok())
             .filter(|&n| n > 0 && n <= self.rows.len())
-            .ok_or_else(|| Fault::skippable("Choose a whole row number within this table."))
+            .ok_or_else(|| {
+                let msg = if self.rows.is_empty() {
+                    format!("row {row} is outside the table; this table has no rows yet.")
+                } else {
+                    format!(
+                        "row {row} is outside the table; valid rows are 1 through {}.",
+                        self.rows.len()
+                    )
+                };
+                Fault::skippable(msg)
+            })
     }
 
     fn column(&self, name: &str) -> Result<usize, Fault> {
@@ -221,7 +231,7 @@ impl Table {
             .schema()
             .iter()
             .position(|c| c.name == name)
-            .ok_or_else(|| Fault::from("This table has no such column."))
+            .ok_or_else(|| Fault::from(format!("Unknown table column '{name}'.")))
     }
 
     fn validate_cell(&self, value: &Value, index: usize) -> Result<usize, Fault> {
@@ -489,5 +499,59 @@ mod tests {
         );
         table.update(number(1), "x", text("z"), &budget).unwrap();
         assert_eq!(table.get(number(1), "x", &budget).unwrap(), text("z"));
+    }
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_column_diagnostic_names_the_column() {
+        let budget = RunBudget::default();
+        let table = Table::new(&[("item", Kind::Text), ("price", Kind::Number)], &budget).unwrap();
+        let err = table.column("prcie").unwrap_err();
+        assert!(format!("{err:?}").contains("prcie"), "got: {err:?}");
+    }
+
+    #[test]
+    fn invalid_row_index_reports_valid_bounds() {
+        let budget = RunBudget::default();
+        let table = Table::new(&[("item", Kind::Text)], &budget).unwrap();
+        let empty_err = table.row(Decimal::from(1)).unwrap_err();
+        assert!(
+            format!("{empty_err:?}").contains("no rows"),
+            "got: {empty_err:?}"
+        );
+        let zero_err = table.row(Decimal::from(0)).unwrap_err();
+        assert!(
+            format!("{zero_err:?}").contains("outside the table"),
+            "got: {zero_err:?}"
+        );
+    }
+
+    #[test]
+    fn mixed_kind_row_is_rejected_with_expected_and_actual_kind() {
+        let schema = vec![
+            model::Column {
+                name: "item".into(),
+                kind: model::ColumnKind::Text,
+            },
+            model::Column {
+                name: "amount".into(),
+                kind: model::ColumnKind::Number,
+            },
+        ];
+        let mut table = model::Table::empty(schema, model::TableBudget::default()).unwrap();
+        let err = table
+            .add_row(
+                vec![
+                    model::Cell::Text("Tea".into()),
+                    model::Cell::Text("5".into()),
+                ],
+                model::TableBudget::default(),
+            )
+            .unwrap_err();
+        assert!(err.contains("expects number, got text"), "got: {err}");
     }
 }
