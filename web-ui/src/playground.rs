@@ -798,7 +798,48 @@ fn editor_key(e: KeyboardEvent) {
         _ => {}
     }
 }
+fn is_mac_platform() -> bool {
+    let navigator = window().navigator();
+    let platform = navigator
+        .platform()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let ua = navigator
+        .user_agent()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    platform.contains("mac") || ua.contains("macintosh") || ua.contains("mac os x")
+}
+fn set_shortcuts_open(open: bool, restore_focus: bool) {
+    let panel = get("shortcutsPanel");
+    let btn = get("shortcutsBtn");
+    panel.set_hidden(!open);
+    attr(&btn, "aria-expanded", if open { "true" } else { "false" });
+    if open {
+        let _ = get("shortcutsCloseBtn").focus();
+    } else if restore_focus {
+        let _ = btn.focus();
+    }
+}
 fn wire() {
+    let run_shortcut = if is_mac_platform() {
+        "Cmd+Enter"
+    } else {
+        "Ctrl+Enter"
+    };
+    text("runShortcutKey", run_shortcut);
+    attr(
+        &get("runBtn"),
+        "title",
+        &format!("Check and run program ({run_shortcut})"),
+    );
+    event_id("shortcutsBtn", "click", |_| {
+        let open = get("shortcutsPanel").hidden();
+        set_shortcuts_open(open, true);
+    });
+    event_id("shortcutsCloseBtn", "click", |_| {
+        set_shortcuts_open(false, true)
+    });
     event_id("checkBtn", "click", |_| run_action("check"));
     event_id("runBtn", "click", |_| run_action("run"));
     event_id("stopBtn", "click", |_| stop());
@@ -911,6 +952,14 @@ fn wire() {
             render_editor();
         }
     });
+    event_id("wrapOutputBtn", "click", |_| {
+        let btn = get("wrapOutputBtn");
+        let terminal = get("terminal");
+        let wrap = btn.get_attribute("aria-pressed").as_deref() != Some("true");
+        toggle(&terminal, "no-wrap", !wrap);
+        attr(&btn, "aria-pressed", if wrap { "true" } else { "false" });
+        btn.set_text_content(Some(if wrap { "Wrap: On" } else { "Wrap: Off" }));
+    });
     event_id("copyOutputBtn", "click", |_| {
         copy(STATE.with(|s| s.borrow().history.join("\n")), |ok| {
             term(
@@ -1002,9 +1051,14 @@ fn wire() {
         } else if k.key() == "F8" {
             k.prevent_default();
             run_action("check");
-        } else if k.key() == "Escape" && STATE.with(|s| s.borrow().active.is_some()) {
-            k.prevent_default();
-            stop();
+        } else if k.key() == "Escape" {
+            if STATE.with(|s| s.borrow().active.is_some()) {
+                k.prevent_default();
+                stop();
+            } else if !get("shortcutsPanel").hidden() {
+                k.prevent_default();
+                set_shortcuts_open(false, true);
+            }
         }
     });
 }
