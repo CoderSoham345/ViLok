@@ -1,4 +1,4 @@
-# Approved pure standard library (catalog 1.0.0)
+# Approved pure standard library (catalog 1.1.0)
 
 The maintainer approved this source design on 2026-12-29. Functions are a
 closed, versioned allowlist in the Rust interpreter, not dynamically imported
@@ -19,7 +19,7 @@ typed names or scalar literals. Calls are complete set/show expressions; use
 an intermediate binding when composing several calls. No name or version is
 computed from a string, no user code can register library entries, and an
 unknown qualified name, incorrect arity, extra version clause or wrong kind
-is a check-time error before any steps run. The 1.0.0 catalog is separate
+is a check-time error before any steps run. The catalog version is separate
 from the package version. Existing tasks retain their positional grammar.
 
 ## Versioned index
@@ -27,14 +27,16 @@ from the package version. Existing tasks retain their positional grammar.
 | Catalog | Status | Host feature | Reference |
 | --- | --- | --- | --- |
 | 1.0.0 | Approved | Default (`candidate-library`) | [Text](#text), [JSON](#json), [CSV](#csv), [quantities and units](#quantities-and-units) |
-| 1.1.0-candidate | Experimental, not approved | Explicit `candidate-library-extended` | [Math, statistics and extra text](library-extension.md) |
+| 1.1.0 | Approved | Default (`candidate-library`) | 1.0.0 plus [eight math, statistics and text calls](#math-statistics-and-text-added-in-110) |
+| 1.1.0-candidate | 1.1.0 plus sixteen opt-in aliases, not approved | Explicit `candidate-library-extended` | [Calls that repeat existing wording](library-extension.md#same-meaning-as-existing-wording) |
 | No catalog | Compatibility opt-out | `--no-default-features` | Library calls are rejected before execution |
 
 The feature names are historical; `candidate-library` is now approved.
 Both catalogs use the shared Rust interpreter (native CLI and WASM
 playground when built with the matching features). The ordinary playground
-does not enable the extension. The catalog version is selected by the host
-build, not by a ViLok statement.
+does not enable the sixteen opt-in aliases. The catalog version is selected
+by the host build, not by a ViLok statement. Error messages name it, such as
+`catalog 1.1.0`.
 
 From the repository root, check and run the complete approved example:
 
@@ -43,8 +45,15 @@ cargo run --locked -- check docs/design/pure-library-source.vilok
 cargo run --locked -- run docs/design/pure-library-source.vilok
 ```
 
-The candidate has separate [run instructions](library-extension.md);
-a successful opt-in run does not make it part of 1.0.0.
+The eight 1.1.0 additions have their own
+[runnable example](library-approved-extra.vilok):
+
+```sh
+cargo run --locked -- run docs/design/library-approved-extra.vilok
+```
+
+The sixteen opt-in aliases have separate [run instructions](library-extension.md);
+a successful opt-in run does not make them part of 1.1.0.
 
 ## Text
 
@@ -280,6 +289,25 @@ The following links are explicitly **not** additional catalog entries.
 | Numeric statistics | [Approved core statistics](../stats-library.md) use ordinary expressions, not library calls; additional qualified math/statistics are candidate only |
 | Collections | [Approved collection examples](combined-collection-source.vilok) use normal source syntax; [collections and ranges](../collections-ranges-surface.md) describes a separate proposal |
 
-A candidate [catalog 1.1.0 extension](library-extension.md) adds exact math,
-list statistics and more text functions behind the opt-in
-`candidate-library-extended` feature. It does not change this catalog.
+## Math, statistics and text added in 1.1.0
+
+Catalog 1.1.0 adds eight calls that say something the core cannot. They work
+in every build with the pure library enabled, follow the shared limits above
+and are described in the [extension reference](library-extension.md):
+
+| Function | Input kinds | Result | Details |
+| --- | --- | --- | --- |
+| math.truncate | number | number | [Math](library-extension.md#math) |
+| math.factorial | number | number | [Math](library-extension.md#math) |
+| math.combinations | number, number | number | [Math](library-extension.md#math) |
+| math.permutations | number, number | number | [Math](library-extension.md#math) |
+| stats.product | list of numbers | number | [Statistics](library-extension.md#statistics) |
+| stats.variance | list of numbers | number | [Statistics](library-extension.md#statistics) |
+| stats.sample_variance | list of numbers | number | [Statistics](library-extension.md#statistics) |
+| text.reverse | text | text | [Text](library-extension.md#text) |
+
+The other sixteen extension calls repeat wording the core already has, such
+as `stats.sum` beside `sum of` and `math.square_root` beside `square root of`.
+They are opt-in aliases behind the `candidate-library-extended` feature and
+are not part of catalog 1.1.0; see
+[the list](library-extension.md#same-meaning-as-existing-wording).

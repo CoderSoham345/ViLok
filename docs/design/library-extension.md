@@ -1,14 +1,20 @@
-# Pure library extension: catalog 1.1.0 candidate
+# Pure library extension: catalog 1.1.0
 
-> **Status:** Candidate. Implemented in the shared Rust interpreter and tested,
-> but not approved. Ordinary builds keep the approved [catalog 1.0.0](pure-library-source.md)
-> unchanged. A host opts in with the `candidate-library-extended` Cargo
-> feature; without it every name below is an unknown function at check time,
-> before any step runs. Part of #214.
+> **Status:** Partly on. Eight calls that add new meaning are part of
+> catalog 1.1.0 and work in every build with the pure library enabled:
+> `math.truncate`, `math.factorial`, `math.combinations`,
+> `math.permutations`, `stats.product`, `stats.variance`,
+> `stats.sample_variance` and `text.reverse`. The other sixteen repeat
+> wording the core already has (see the table below), so they stay
+> candidates: a host opts in with the `candidate-library-extended` Cargo
+> feature, and without it those names are unknown at check time, before any
+> step runs. [Runnable example of the eight](library-approved-extra.vilok).
+> Part of #214.
 
 The extension adds 24 functions in three groups: exact number helpers
 (`math`), statistics over number lists (`stats`) and more text helpers
-(`text`). They use the approved call form and nothing else:
+(`text`). They use the approved call form and nothing else. This first
+sample uses three opt-in aliases, so it needs `candidate-library-extended`:
 
 ```vilok
 set side to library math.square_root using 2, 4
@@ -17,16 +23,22 @@ set average to library stats.mean using scores
 set parts to library text.split using "tea,milk,sugar", ","
 ```
 
-Try the [runnable example](library-extension-source.vilok):
+Try the [runnable example](library-extension-source.vilok). It also uses
+opt-in aliases, so build with the feature:
 
 ```sh
 cargo run --locked --features candidate-library-extended -- check docs/design/library-extension-source.vilok
 cargo run --locked --features candidate-library-extended -- run docs/design/library-extension-source.vilok
 ```
 
-To approve the catalog for ordinary builds, add `candidate-library-extended`
-to the `default` feature list in `Cargo.toml` and record the decision in
-[decisions.md](../decisions.md).
+The eight approved calls need no feature and have their own
+[example](library-approved-extra.vilok): `cargo run --locked -- run docs/design/library-approved-extra.vilok`.
+
+To approve one of the sixteen aliases, add its name to `APPROVED_EXTRA` in
+[the catalog](../../src/engine/library.rs), remove it from the table below,
+update the tests and record the decision in [decisions.md](../decisions.md).
+Do not add `candidate-library-extended` to the `default` features: that would
+switch on all sixteen at once.
 
 ## Same rules as catalog 1.0.0
 
@@ -46,6 +58,7 @@ to the `default` feature list in `Cargo.toml` and record the decision in
 Like catalog 1.0.0, which already has `text.length` beside `length of`, some
 entries give a qualified library name to something the core can already say.
 They return the same result, so a reviewer can keep or drop them as a group.
+All sixteen calls in this table are still off in ordinary builds.
 
 | Library call | Existing wording | Status of the wording |
 | --- | --- | --- |
@@ -98,7 +111,8 @@ name the parameters; they do not introduce new kinds.
   numbers with `0 <= k <= n`. Every step is checked, so a result above the
   Number range fails instead of wrapping.
 
-Run a small example covering every math function in the opt-in build:
+Run a small example covering every math function. It includes opt-in aliases
+such as `math.absolute`, so it needs `candidate-library-extended`:
 
 ```vilok
 show library math.absolute using -3
@@ -149,7 +163,9 @@ repeated in the library.
 - For standard deviation, take the square root of the variance:
   `library math.square_root using spread, 4`.
 
-This sample uses one existing numeric list for every statistics call:
+This sample uses one existing numeric list for every statistics call. It
+includes opt-in aliases such as `stats.sum`, so it needs
+`candidate-library-extended`:
 
 ```vilok
 set scores to list of 1, 2, 3
@@ -190,7 +206,8 @@ never normalize text or change its case.
   so a piece with a tab or other control character fails. Empty pieces are
   kept, so `text.join` with the same separator gives the original text back.
 
-Try the text calls in the candidate-enabled interpreter:
+Try the text calls. The sample includes opt-in aliases such as `text.split`,
+so it needs `candidate-library-extended`:
 
 ```vilok
 show library text.reverse using "abc"
@@ -206,8 +223,8 @@ Expected: `cba`, `ababab`, `2`, `a-b`, `3`, `a++b`.
 
 The platform and resource rules are shared with
 [the approved catalog](pure-library-source.md#shared-limits-and-verification)
-when the host is built with the candidate feature. The normal browser build
-does not enable the candidate.
+for all 24 calls. The normal browser build has the eight approved calls and
+not the sixteen opt-in aliases.
 
 ## Tests
 

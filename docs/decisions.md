@@ -260,3 +260,19 @@ These are Claude's observations, not Sajid's decisions.
   explicit `--no-default-features` opt-out. No package version, host permission,
   dependency or JavaScript changes.
 - See [approved function catalog and example](design/pure-library-source.md).
+
+## Library catalog 1.1.0: new-meaning calls on, repeats held back
+
+- Date: 2026-12-31
+- Decision: Sajid asked for the library extension from #294 to be switched on
+  without repeating wording the core already has. Catalog 1.1.0 turns on eight
+  calls in every build with the pure library enabled (`--no-default-features`
+  still opts out): `math.truncate`,
+  `math.factorial`, `math.combinations`, `math.permutations`, `stats.product`,
+  `stats.variance`, `stats.sample_variance` and `text.reverse`.
+- Held back: the sixteen calls listed under "Same meaning as existing wording"
+  in [the extension doc](design/library-extension.md) stay behind
+  `candidate-library-extended` until Sajid decides on each.
+- Note: `text.reverse` shares the word `reverse` with the list form
+  `reverse scores`, but it works on text, which the list form cannot.
+- See [runnable example](design/library-approved-extra.vilok).
