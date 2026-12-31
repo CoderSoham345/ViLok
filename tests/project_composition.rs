@@ -5,6 +5,7 @@ use std::{
     io::Cursor,
     path::{Path, PathBuf},
     process::{Command, Output},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 use vilok::{budget::Budgets, engine};
@@ -20,8 +21,12 @@ impl Fixture {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("vilok-project-{}-{unique}", std::process::id()));
+        static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+        let serial = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "vilok-project-{}-{unique}-{serial}",
+            std::process::id()
+        ));
         fs::create_dir(&root).unwrap();
         Self {
             root,
