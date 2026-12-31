@@ -1,0 +1,27 @@
+note Tasks can be written in any order. 'tidy' and 'is_long' come after the tasks that use them.
+set guests to list of "Mira", "Sam", "Li"
+set tidied to tidy_all using guests
+show "Guests:" with tidied
+set long_names to long_only using tidied
+show "Long names:" with long_names
+
+task tidy_all using names as list of text
+    set result to map names using tidy
+    give back result
+end task
+
+task long_only using names as list of text
+    set result to filter names using is_long
+    give back result
+end task
+
+task tidy using name as text
+    give back uppercase of name
+end task
+
+task is_long using name as text
+    if length of name is more than 3
+        give back yes
+    end if
+    give back no
+end task

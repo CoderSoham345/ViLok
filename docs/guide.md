@@ -170,9 +170,9 @@ task announce
 end task
 ```
 
-Use `set price as number to 2.50` to check the kind and `keep label as text to "ok"` for a constant. A task checks its typed inputs before any steps run, keeps private names and cannot call itself, even indirectly. A task with no result uses `do`. Put definitions after your main steps. Record fields keep their kinds; `price of item_info` reads a field and `set price of item_info to 3` updates it.
+Use `set price as number to 2.50` to check the kind and `keep label as text to "ok"` for a constant. A task checks its typed inputs before any steps run, keeps private names and cannot use itself, even indirectly through another task or through a `do`, `map` or `filter` step. A task with no result uses `do`. Put definitions after your main steps. Record fields keep their kinds; `price of item_info` reads a field and `set price of item_info to 3` updates it.
 
-Map returns the same kind of item; filter keeps items where its task returns yes. Both preserve order and leave the input alone. `items 2 through 3 of scores` makes a new list, including both one-based positions. Statistics use bounded numeric lists; see [rules and examples](stats-library.md).
+Map returns the same kind of item; filter keeps items where its task returns yes. Both preserve order and leave the input alone. The task you name can be written before or after the task that uses it. `items 2 through 3 of scores` makes a new list, including both one-based positions. Statistics use bounded numeric lists; see [rules and examples](stats-library.md).
 
 ## Repeat with conditions or numbered positions
 
