@@ -41,6 +41,7 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | [Desktop apps](desktop-apps.md) | Windows, boxes, buttons, `when` |
 | [Schedule interval merging](interval-merge.md) | Isolated half-open date/time interval union proposal |
 | [Moving-window aggregates](moving-window-aggregates.md) | Bounded exact sliding sums, moving averages, and cumulative sums proposal |
+| [Exact histogram](exact-histogram.md) | Isolated exact counts between listed bin boundaries, with values outside them kept |
 | [AI generation rules](ai-generation-rules.md) | Rules, common mistakes and evaluation tasks for AI-written ViLok |
 | [Roadmap](language-roadmap.md) | Feature scores and build order |
 | [Decisions needed](decisions-needed.md) | Questions and recorded outcomes |
