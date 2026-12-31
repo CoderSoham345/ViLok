@@ -1,12 +1,22 @@
 # Named modules (candidate)
 
-> Status: an opt-in prototype, not approved syntax. Ordinary builds leave it
-> out. Sajid decides whether any of it becomes part of ViLok.
+> Status: an opt-in candidate. Ordinary builds leave it out.
 
 A project can already [share task files](explicit-project-composition.md), but
 all of those tasks live under one set of names. With named modules, the person
 running the program gives each file a name. A program then calls `goods.total`
 or `shipping.total`, and the two tasks never clash.
+
+## Decided so far
+
+Sajid decided these points for the opt-in candidate:
+
+1. The host, not the program, chooses the module names.
+2. A program calls a module's task by its qualified name, like `goods.total`.
+3. Private tasks are deferred. For now every task in a module can be called.
+4. A module may use its own qualified name.
+
+The feature stays opt-in, behind `candidate-modules`.
 
 ## Try it
 
@@ -32,7 +42,8 @@ for mistakes without running any steps.
   rules apply: a relative `.vilok` path inside the entry program's folder.
 - Write `goods.total` wherever a task name can go: after `to` in `set`, after
   `set ... as number to`, after `do`, and after `using` in `map` and `filter`.
-- Inside a module, call its own tasks by their short names. Call another
+- Inside a module, call its own tasks by their short names or their full names.
+  Inside `goods`, `total` and `goods.total` are the same task. Call another
   module's tasks by their full names.
 - A module cannot see tasks in the entry program or in `--tasks` files. Those
   files still share one set of names with the entry program.
@@ -43,8 +54,9 @@ for mistakes without running any steps.
   `text` and `units`, plus `pattern`, `uri` and `markup` when their candidate
   features are on. A build without `candidate-library` has no library groups, so
   there `math` is an ordinary name. `text` stays a reserved word everywhere.
-- Inputs, return kinds and recursion are checked across modules before any step
-  runs. Tasks keep private values, copied inputs and the same run limits.
+- Inputs and return kinds are checked across modules before any step runs. A
+  cycle of tasks through `set`, `do`, `map` or `filter` is refused, whichever
+  names it is written with. Tasks keep private values, copied inputs and the same run limits.
 - All files share one source budget. A project has at most 64 tasks, and at most
   64 task files and modules in total.
 
@@ -59,9 +71,8 @@ while its checked program is in use, because it owns the full task names.
 ## Limitations
 
 - A program cannot name, import or look for a module. Only the host can.
-- Every task in a module can be called from outside. There are no private tasks,
-  nested modules, shorter aliases or shared values.
-- Inside `goods`, writing `goods.total` is an error that suggests `total`.
+- Every task in a module can be called from outside, because private tasks are
+  deferred. There are no nested modules, shorter aliases or shared values.
 - The browser playground still has one source box, so it cannot use modules.
 - Editor highlighting and the language server do not know about qualified names.
 

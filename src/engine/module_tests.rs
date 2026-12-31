@@ -252,14 +252,96 @@ fn unknown_modules_and_tasks_are_named_with_a_suggestion() {
 }
 
 #[test]
-fn a_module_does_not_write_its_own_full_name() {
-    let module =
-        "task one\ngive back 1\nend task\ntask two\nset x to money.one\ngive back x\nend task";
+fn a_module_may_use_its_own_full_name() {
+    let tasks = "task shout using t as text\ngive back t with \"!\"\nend task
+task long using t as text\nif length of t is more than 2\ngive back yes\nend if\ngive back no\nend task
+task greet using t as text\nshow t\nend task";
+    let user = |prefix: &str| {
+        format!(
+            "task all using words as list of text
+set loud to map words using {prefix}shout
+set kept to filter loud using {prefix}long
+set one to {prefix}shout using \"one\"
+set two as text to {prefix}shout using \"two\"
+do {prefix}greet using one
+do {prefix}greet using two
+give back kept
+end task"
+        )
+    };
+    let entry = "set w to list of \"a\"\nset r to talk.all using w\nshow r";
+    for prefix in ["", "talk."] {
+        // Both orders of the task and its helpers inside the module.
+        for source in [
+            format!("{}\n{tasks}", user(prefix)),
+            format!("{tasks}\n{}", user(prefix)),
+        ] {
+            shows(entry, &[("talk", &source)], "one !\ntwo !\na !\n");
+        }
+    }
     fails(
         "show 1",
-        &[("money", module)],
-        "Line 6: Inside module 'money', use the short task name 'one'.",
+        &[(
+            "money",
+            "task one\ngive back 1\nend task\ntask two\nset x to money.none\ngive back x\nend task",
+        )],
+        "Line 6: Module 'money' has no task 'none'.",
     );
+}
+
+#[test]
+fn a_full_name_does_not_hide_a_cycle() {
+    let steps = |name: &str| {
+        [
+            (format!("set p to {name} using x"), "give back x\n"),
+            (
+                format!("set p as number to {name} using x"),
+                "give back x\n",
+            ),
+            (format!("do {name} using x"), ""),
+            (
+                format!("set l to list of x\nset p to map l using {name}"),
+                "give back x\n",
+            ),
+            (
+                format!("set l to list of x\nset p to filter l using {name}"),
+                "give back yes\n",
+            ),
+        ]
+    };
+    for name in ["again", "money.again"] {
+        for (step, result) in steps(name) {
+            let own = format!("task again using x as number\n{step}\n{result}end task");
+            fails(
+                "show 1",
+                &[("money", &own)],
+                "Recursive task calls are not supported: 'money.again' -> 'money.again'.",
+            );
+        }
+    }
+    // Out to another module and back, with one short and one full name inside.
+    for (there, _) in steps("trip.relay") {
+        for (inside, result) in steps("money.again") {
+            let money = format!(
+                "task start using x as number\n{inside}\ngive back x\nend task
+task again using x as number\n{there}\n{result}end task"
+            );
+            for (back, _) in steps("money.start")
+                .into_iter()
+                .filter(|(step, _)| !step.starts_with("do") && !step.contains("filter"))
+            {
+                for relay_result in ["give back x\n", "", "give back yes\n"] {
+                    let trip =
+                        format!("task relay using x as number\n{back}\n{relay_result}end task");
+                    fails(
+                        "show 1",
+                        &[("money", &money), ("trip", &trip)],
+                        "Recursive task calls are not supported: 'money.start' -> 'money.again' -> 'trip.relay' -> 'money.start'.",
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]

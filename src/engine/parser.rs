@@ -12,8 +12,6 @@ struct Names<'a> {
     task_names: HashSet<&'a str>,
     procedure_names: HashSet<&'a str>,
     tasks: HashMap<&'a str, TaskSignature<'a>>,
-    /// The module these names belong to; the entry program has none.
-    module: Option<&'a str>,
     /// Every module the host chose, sorted by name.
     modules: Vec<&'a str>,
 }
@@ -106,11 +104,6 @@ fn module_reference_problem(names: &Names<'_>, word: &str) -> Option<String> {
         || library::enabled_groups().contains(&module)
     {
         return None;
-    }
-    if names.module == Some(module) {
-        return Some(format!(
-            "Inside module '{module}', use the short task name '{task}'."
-        ));
     }
     if !names.modules.contains(&module) {
         let mut near = names
@@ -5316,23 +5309,22 @@ fn source_sections<'a>(
     split_tasks(lines)
 }
 
-/// Tasks one file may call, by the name it writes: its own tasks by short name
-/// and every other module's tasks as `module.task`. The entry program and its
-/// task files share one scope, and no module can see into it.
+/// Tasks one file may call, by the name it writes: its own tasks by short name,
+/// and every module's tasks, its own included, as `module.task`. The entry
+/// program and its task files share one scope, and no module can see into it.
 fn visible_tasks<'a, 'r>(
     raw_tasks: &'r [RawTask<'a>],
     module: Option<usize>,
 ) -> HashMap<&'a str, &'r RawTask<'a>> {
-    raw_tasks
+    let own = raw_tasks
         .iter()
-        .filter_map(|raw| {
-            if raw.module == module {
-                Some((raw.header[1], raw))
-            } else {
-                raw.module.map(|_| (raw.full_name, raw))
-            }
-        })
-        .collect()
+        .filter(|raw| raw.module == module)
+        .map(|raw| (raw.header[1], raw));
+    let modules = raw_tasks
+        .iter()
+        .filter(|raw| raw.module.is_some())
+        .map(|raw| (raw.full_name, raw));
+    own.chain(modules).collect()
 }
 
 pub(super) fn check_project<'a>(
@@ -5509,7 +5501,6 @@ pub(super) fn check_project<'a>(
             }
             names.tasks.insert(name, signatures[raw.full_name].clone());
         }
-        names.module = module.map(|index| modules[index].name);
         names.modules = modules.iter().map(|module| module.name).collect();
         names
     };
