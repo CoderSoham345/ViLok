@@ -33,6 +33,7 @@ not implemented. Approval lives only in [decisions.md](decisions.md).
 | High-precision numbers | Separate BigDecimal kind, explicit text conversion and division precision; [approved grammar](design/big-decimal.md) |
 | Pure standard library | Closed checked qualified calls for Unicode text, typed JSON, typed CSV tables, and exact dimensional quantities ([catalog](design/pure-library-source.md)) |
 | Library catalog 1.1.0 | `math.truncate`, `math.factorial`, `math.combinations`, `math.permutations`, `stats.product`, `stats.variance`, `stats.sample_variance`, `text.reverse` in every build with the pure library enabled ([details](design/pure-library-source.md#math-statistics-and-text-added-in-110)) |
+| Library catalog 1.2.0 | `text.trim_start`, `text.trim_end`, `text.remove_prefix`, `text.remove_suffix`, `text.find_last`, `text.is_number`, `stats.standard_deviation`, `stats.sample_standard_deviation`, `stats.weighted_mean`, `stats.cumulative_sums`, `stats.sliding_sums`, `stats.moving_averages`, `math.percent_change` in every build with the pure library enabled ([details](design/library-catalog-1-2.md)) |
 
 Compatibility: `count from ... to ... as place` remains accepted by the approved numeric-range decision. `stop repeating` and `skip this item` are implemented aliases, not canonical teaching syntax.
 
@@ -59,7 +60,6 @@ Compatibility: `count from ... to ... as place` remains accepted by the approved
 | Text padding | `padded left/right text to width` |
 | Diagnostics JSON | `vilok diagnostics file.vilok` |
 | Condition candidates | `otherwise if`, `is between`, `is empty` |
-| Library catalog 1.2.0 | `text.trim_start`, `text.trim_end`, `text.remove_prefix`, `text.remove_suffix`, `text.find_last`, `text.is_number`, `stats.standard_deviation`, `stats.sample_standard_deviation`, `stats.weighted_mean`, `stats.cumulative_sums`, `stats.sliding_sums`, `stats.moving_averages`, `math.percent_change` in every build with the pure library enabled ([details](design/library-catalog-1-2.md)) |
 | Library aliases (1.2.0-candidate) | 16 `math.*`, `stats.*` and `text.*` calls that repeat existing wording, behind the opt-in `candidate-library-extended` feature ([list](design/library-extension.md#same-meaning-as-existing-wording)) |
 | Type inspection | `type of value`; static checks `is a number`, `is text`, `is a boolean/list/record` |
 

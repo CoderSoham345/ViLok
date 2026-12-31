@@ -1,10 +1,11 @@
-# Library catalog 1.2.0 (proposed)
+# Library catalog 1.2.0 (approved)
 
-Status: implemented in the shared Rust interpreter and on in every build with
-the pure library enabled (`--no-default-features` still opts out). Waiting on
-Sajid: merging the pull request that adds this file is the go-ahead. Until he
-records a decision in [decisions.md](../decisions.md), the feature inventory
-lists these calls under "Implemented but not approved".
+Status: approved by Sajid in [PR #355](https://github.com/sazid63/ViLok/pull/355)
+and recorded in [decisions.md](../decisions.md#library-catalog-120-thirteen-additional-new-meaning-calls).
+The thirteen functions are implemented in the shared Rust interpreter and on
+in every build with the pure library enabled (`--no-default-features` still
+opts out). The sixteen older aliases remain unapproved and opt-in behind
+`candidate-library-extended`.
 
 Catalog 1.2.0 adds thirteen calls. Each one says something the core wording
 and catalog 1.1.0 cannot say, so none of them is an alias. They use the

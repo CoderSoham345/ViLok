@@ -1,4 +1,4 @@
-# Approved pure standard library (catalog 1.1.0)
+# Approved pure standard library (catalog 1.2.0)
 
 The maintainer approved this source design on 2026-12-29. Functions are a
 closed, versioned allowlist in the Rust interpreter, not dynamically imported
@@ -26,14 +26,14 @@ from the package version. Existing tasks retain their positional grammar.
 
 | Catalog | Status | Host feature | Reference |
 | --- | --- | --- | --- |
-| 1.0.0 | Approved | Default (`candidate-library`) | [Text](#text), [JSON](#json), [CSV](#csv), [quantities and units](#quantities-and-units) |
-| 1.1.0 | Approved | Default (`candidate-library`) | 1.0.0 plus [eight math, statistics and text calls](#math-statistics-and-text-added-in-110) |
-| 1.2.0 | Proposed, waiting on Sajid | Default (`candidate-library`) | 1.1.0 plus [thirteen text, statistics and math calls](library-catalog-1-2.md) |
+| 1.0.0 | Approved, included in 1.2.0 | `candidate-library` | [Text](#text), [JSON](#json), [CSV](#csv), [quantities and units](#quantities-and-units) |
+| 1.1.0 | Approved, included in 1.2.0 | `candidate-library` | 1.0.0 plus [eight math, statistics and text calls](#math-statistics-and-text-added-in-110) |
+| 1.2.0 | Approved | Default (`candidate-library`) | 1.1.0 plus [thirteen text, statistics and math calls](library-catalog-1-2.md) |
 | 1.2.0-candidate | 1.2.0 plus sixteen opt-in aliases, not approved | Explicit `candidate-library-extended` | [Calls that repeat existing wording](library-extension.md#same-meaning-as-existing-wording) |
 | No catalog | Compatibility opt-out | `--no-default-features` | Library calls are rejected before execution |
 
 The feature names are historical; `candidate-library` is now approved.
-Both catalogs use the shared Rust interpreter (native CLI and WASM
+The 1.2.0 catalog and its opt-in variant use the shared Rust interpreter (native CLI and WASM
 playground when built with the matching features). The ordinary playground
 does not enable the sixteen opt-in aliases. The catalog version is selected
 by the host build, not by a ViLok statement. Error messages name it, such as
@@ -53,7 +53,7 @@ The eight 1.1.0 additions have their own
 cargo run --locked -- run docs/design/library-approved-extra.vilok
 ```
 
-The thirteen proposed 1.2.0 additions have their own
+The thirteen approved 1.2.0 additions have their own
 [runnable example](library-catalog-1-2.vilok) and
 [reference](library-catalog-1-2.md):
 
@@ -62,7 +62,7 @@ cargo run --locked -- run docs/design/library-catalog-1-2.vilok
 ```
 
 The sixteen opt-in aliases have separate [run instructions](library-extension.md);
-a successful opt-in run does not make them part of 1.1.0.
+a successful opt-in run does not make them part of the approved 1.2.0 catalog.
 
 ## Text
 
@@ -295,7 +295,7 @@ The following links are explicitly **not** additional catalog entries.
 | Dates and times | [Calendar dates](../calendar-dates.md), [time of day](../time-of-day.md) and [durations](../duration.md): proposal-only, no runnable public syntax |
 | Scheduling | [Local interval merging](interval-merge.md): isolated prototype, not callable |
 | Formatting | [Named text formatting](../text-format.md) and [unified formatting](../unified-format.md): proposal-only, no runnable public syntax |
-| Numeric statistics | [Approved core statistics](../stats-library.md) use ordinary expressions, not library calls; additional qualified math/statistics are candidate only |
+| Numeric statistics | [Approved core statistics](../stats-library.md) use ordinary expressions, not library calls; qualified math/statistics in [1.1.0](#math-statistics-and-text-added-in-110) and [1.2.0](library-catalog-1-2.md) are approved; other aliases remain opt-in |
 | Collections | [Approved collection examples](combined-collection-source.vilok) use normal source syntax; [collections and ranges](../collections-ranges-surface.md) describes a separate proposal |
 
 ## Math, statistics and text added in 1.1.0
@@ -318,5 +318,5 @@ and are described in the [extension reference](library-extension.md):
 The other sixteen extension calls repeat wording the core already has, such
 as `stats.sum` beside `sum of` and `math.square_root` beside `square root of`.
 They are opt-in aliases behind the `candidate-library-extended` feature and
-are not part of catalog 1.1.0; see
+are not part of the approved 1.2.0 catalog; see
 [the list](library-extension.md#same-meaning-as-existing-wording).
