@@ -6,6 +6,7 @@ pub mod csv_table_prototype;
 pub mod decimal;
 pub mod engine;
 pub mod failure;
+pub mod high_precision_number_compat_prototype;
 pub mod json_prototype;
 pub mod list;
 pub mod matrix_prototype;
