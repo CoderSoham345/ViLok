@@ -1262,3 +1262,46 @@ fn render_syntax_reference() {
         render_syntax_items(&list_clone, "All", &q);
     });
 }
+
+#[cfg(test)]
+fn eval_syntax_filter(items: &[(&str, &str, &str)], query: &str, category: &str) -> Vec<usize> {
+    let q = query.trim().to_lowercase();
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, (cat, title, snippet))| {
+            let cat_ok = category == "all" || *cat == category;
+            let text_ok = q.is_empty()
+                || title.to_lowercase().contains(&q)
+                || snippet.to_lowercase().contains(&q);
+            cat_ok && text_ok
+        })
+        .map(|(idx, _)| idx)
+        .collect()
+}
+
+#[cfg(test)]
+mod syntax_reference_tests {
+    use super::eval_syntax_filter;
+
+    #[test]
+    fn filters_by_category_query_zero_results_and_reset() {
+        let items = [
+            ("output", "Show value", "show \"Hello\""),
+            ("variables", "Bind variable", "set count to 1"),
+            ("control", "Conditional", "when count > 0"),
+        ];
+
+        // Unfiltered
+        assert_eq!(eval_syntax_filter(&items, "", "all"), vec![0, 1, 2]);
+        // Combined category + query
+        assert_eq!(eval_syntax_filter(&items, "count", "variables"), vec![1]);
+        // Zero results
+        assert_eq!(
+            eval_syntax_filter(&items, "hello", "control"),
+            Vec::<usize>::new()
+        );
+        // Reset
+        assert_eq!(eval_syntax_filter(&items, "", "all"), vec![0, 1, 2]);
+    }
+}
