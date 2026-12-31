@@ -6,6 +6,8 @@ set expenses to table
     column amount as number
 end table
 set budgets to an empty dictionary of number
+note How many expenses and budgets use each category. At 0 the category is gone.
+set uses to an empty dictionary of number
 set done to no
 
 show "EXPENSE TRACKER"
@@ -45,17 +47,31 @@ repeat until done is yes
                 ask for text as category
                 set category to tidy_category using category
             end repeat
-            show "Amount:"
-            ask for a number as amount
-            set problem to amount_problem using amount
-            repeat while problem is not ""
-                show problem
+            set used to 0
+            try
+                set used to value of key category in uses
+            otherwise
+                set used to 0
+            end try
+            set category_count to number of keys in uses
+            set refusal to category_problem using used, category_count
+            if refusal is not ""
+                show refusal
+                show "Nothing was added."
+            otherwise
+                show "Amount:"
                 ask for a number as amount
                 set problem to amount_problem using amount
-            end repeat
-            add row item, category, amount to expenses
-            set price to money using amount
-            show "Added:" with item with price with "in" with category
+                repeat while problem is not ""
+                    show problem
+                    ask for a number as amount
+                    set problem to amount_problem using amount
+                end repeat
+                add row item, category, amount to expenses
+                set price to money using amount
+                show "Added:" with item with price with "in" with category
+                set key category of uses to used + 1
+            end if
         end if
     end if
 
@@ -132,6 +148,13 @@ repeat until done is yes
                 set answer to lowercase of trimmed answer
             end if
             if answer is "yes"
+                set category to cell category of row place of expenses
+                set used to value of key category in uses
+                if used is 1
+                    remove key category from uses
+                otherwise
+                    set key category of uses to used - 1
+                end if
                 remove row place from expenses
                 show "Removed:" with item with price
                 show "Later expenses moved up one number."
@@ -168,14 +191,42 @@ repeat until done is yes
         if amount is 0
             try
                 remove key category from budgets
+                set used to value of key category in uses
+                if used is 1
+                    remove key category from uses
+                otherwise
+                    set key category of uses to used - 1
+                end if
                 show "Budget removed for" with category
             otherwise
                 show "There was no budget for" with category
             end try
         otherwise
-            set key category of budgets to amount
-            set price to money using amount
-            show "Budget for" with category with "is" with price
+            set used to 0
+            try
+                set used to value of key category in uses
+            otherwise
+                set used to 0
+            end try
+            set had_budget to yes
+            try
+                set old_budget to value of key category in budgets
+            otherwise
+                set had_budget to no
+            end try
+            set category_count to number of keys in uses
+            set refusal to category_problem using used, category_count
+            if refusal is not ""
+                show refusal
+                show "No budget was set."
+            otherwise
+                if had_budget is no
+                    set key category of uses to used + 1
+                end if
+                set key category of budgets to amount
+                set price to money using amount
+                show "Budget for" with category with "is" with price
+            end if
         end if
     end if
 
@@ -294,6 +345,16 @@ task tidy_category using typed as text
         set tidy to "other"
     end if
     give back tidy
+end task
+
+note Expenses and budgets share one limit, so the report always fits in a run.
+note Gives back empty text when the category is in use already or there is room for it.
+task category_problem using used as number, category_count as number
+    set problem to ""
+    if used is 0 and category_count is at least 20
+        set problem to "All 20 categories are taken. Use one you already have, or remove one first."
+    end if
+    give back problem
 end task
 
 note Gives back empty text when the amount is fine.

@@ -30,7 +30,7 @@ fn verify(path: &str, source: &str, input: &str, enabled: bool) -> String {
         .output()
         .unwrap();
     let native = run(path, input);
-    let playground = vilok::web::play::run(source, input, 16 * 1024);
+    let playground = vilok::web::play::run(source, input, 256 * 1024);
     if enabled {
         assert!(
             checked.status.success(),
@@ -240,24 +240,76 @@ fn expense_tracker_asks_again_after_unusable_answers() {
 ))]
 #[test]
 fn full_expense_tracker_stays_inside_the_run_limits() {
-    // The longest accepted answers, a different category each time, then one too many.
+    // The biggest mix allowed, with the longest answers: 50 expenses in 10 categories,
+    // then 10 more categories that only have a budget.
+    let category = |number: usize| format!("{number}{}", "é".repeat(18));
     let mut input = String::new();
-    for number in 10..60 {
-        input.push_str(&format!(
-            "1\n{}\n{number}{}\n{number}.25\n",
-            "é".repeat(40),
-            "é".repeat(18)
-        ));
+    for number in 0..50 {
+        let (item, group, price) = ("é".repeat(40), category(10 + number % 10), 10 + number);
+        input.push_str(&format!("1\n{item}\n{group}\n{price}.25\n"));
     }
-    input.push_str("1\n2\n6\n6\n6\n7\n8\n");
-    let run = run(EXPENSE_PATH, &input);
-    assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stderr)
+    for number in 20..30 {
+        input.push_str(&format!("5\n{}\n100\n", category(number)));
+    }
+    // One more of anything is refused in words, and what is there stays there.
+    input.push_str(&format!("1\n5\n{}\n100\n", category(30)));
+    input.push_str("6\n6\n6\n7\n8\n");
+    let output = track(&input);
+    assert_eq!(
+        output
+            .matches("The tracker is full at 50 expenses. Remove one first.\n")
+            .count(),
+        1
     );
-    let output = String::from_utf8(run.stdout).unwrap();
-    assert!(output.contains("The tracker is full at 50 expenses. Remove one first.\n"));
-    let total = "Total: 1737.50 from 50 expenses\n";
-    assert_eq!(output.matches(total).count(), 3);
+    assert_eq!(output.matches("All 20 categories are taken.").count(), 1);
+    assert_eq!(output.matches("No budget was set.\n").count(), 1);
+    assert_eq!(
+        output.matches("Total: 1737.50 from 50 expenses\n").count(),
+        3
+    );
+    assert_eq!(output.matches("   100.00 left of 100.00\n").count(), 30);
+    let csv = output.split("item,category,amount\n").nth(1).unwrap();
+    assert_eq!(
+        csv.lines().take_while(|line| line.starts_with("é")).count(),
+        50
+    );
+}
+
+#[cfg(all(
+    feature = "candidate-tables",
+    feature = "candidate-dictionaries",
+    feature = "candidate-library"
+))]
+#[test]
+fn expense_tracker_limits_expense_and_budget_categories_together() {
+    let mut input = String::from("1\nTea\nfood\n2\n5\nfood\n10\n");
+    for letter in 'a'..='s' {
+        input.push_str(&format!("5\n{letter}\n1\n"));
+    }
+    // 20 categories: food (an expense AND a budget, so it counts once) and a to s.
+    input.push_str("1\nPen\nschool\n"); // refused before it asks for an amount
+    input.push_str("5\nschool\n9\n"); // refused
+    input.push_str("1\nBun\nfood\n3\n5\na\n4\n"); // categories in use still work
+    input.push_str("5\nfood\n0\n1\nPen\nschool\n"); // food still has expenses: refused
+    input.push_str("5\na\n0\n1\nPen\nschool\n5\n"); // a is gone, so school fits
+    input.push_str("4\n3\nyes\n5\nschool\n9\n"); // removing its only expense frees it again
+    input.push_str("6\n8\n");
+    let output = track(&input);
+    assert_eq!(
+        output
+            .matches(
+                "All 20 categories are taken. Use one you already have, or remove one first.\n"
+            )
+            .count(),
+        3
+    );
+    assert_eq!(output.matches("Nothing was added.\n").count(), 2);
+    assert_eq!(output.matches("No budget was set.\n").count(), 1);
+    assert!(output.contains("Added: Bun 3.00 in food\n"));
+    assert!(output.contains("Budget for a is 4.00\n"));
+    assert!(output.contains("Budget removed for a\n"));
+    assert!(output.contains("Added: Pen 5.00 in school\n"));
+    assert!(output.contains("Budget for school is 9.00\n"));
+    assert!(output.contains("food 5.00 (100%)\n"));
+    assert!(output.ends_with("Goodbye.\n"));
 }

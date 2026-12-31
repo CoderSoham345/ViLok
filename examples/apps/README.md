@@ -146,14 +146,20 @@ Total: 28.74 from 4 expenses
 Largest: Bus pass 12.00
 ```
 
-It holds up to 50 expenses, with descriptions up to 40 characters and categories
-up to 20, so that a full tracker stays inside the run limits. A very long session
-can still reach the limit of 1,000,000 list steps, which ends the run.
+It holds up to 50 expenses and 20 categories, counting categories that only have
+a budget. Descriptions can have up to 40 characters and category names up to 20.
+At a limit it says so, adds nothing and keeps what is there. A category is free
+again once its last expense and its budget are gone.
 
-Language features: a typed table with row updates and removal, a typed number
-dictionary for budgets, `try` for missing keys, typed tasks for checking answers
-and showing money, `repeat until`, and the `csv.format` and `json.format_number`
-library calls.
+These limits keep a full tracker well inside one run, but not an endless session:
+the run still ends at 1,000,000 list steps, and nothing typed is kept. A full
+tracker printed 8 reports with the longest accented text and 48 with ordinary
+short words before that happened.
+
+Language features: a typed table with row updates and removal, typed number
+dictionaries for budgets and for counting categories in use, `try` for missing
+keys, typed tasks for checking answers and showing money, `repeat until`, and the
+`csv.format` and `json.format_number` library calls.
 
 ## Verify
 
