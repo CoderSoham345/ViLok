@@ -130,8 +130,12 @@ fn update_controls() {
     let ready = state == WorkerState::Ready;
     let running = state == WorkerState::Running;
     let error = state == WorkerState::Error;
-    button("checkBtn").set_disabled(!ready);
-    button("runBtn").set_disabled(!ready);
+    // A natively disabled button loses keyboard focus, so while running use aria-disabled.
+    for id in ["checkBtn", "runBtn"] {
+        let btn = button(id);
+        btn.set_disabled(!ready && !running);
+        attr(&btn, "aria-disabled", if ready { "false" } else { "true" });
+    }
     button("stopBtn").set_disabled(!running);
     let retry = button("retryBtn");
     retry.set_hidden(!error);
