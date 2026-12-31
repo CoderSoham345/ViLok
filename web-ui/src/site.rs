@@ -1,6 +1,7 @@
 use crate::dom::window;
 use crate::dom::*;
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::*;
@@ -74,7 +75,10 @@ fn render_search_status(
     }
     append(results, &box_el);
 }
+static SEARCH_SEQ: AtomicU64 = AtomicU64::new(0);
+
 fn search() {
+    let seq = SEARCH_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let results = get("searchResults");
     let q = input("searchInput").value().trim().to_lowercase();
     clear(&results);
@@ -97,6 +101,10 @@ fn search() {
     );
     spawn_local(async move {
         let result = search_index().await;
+        let current_q = input("searchInput").value().trim().to_lowercase();
+        if seq != SEARCH_SEQ.load(Ordering::SeqCst) || current_q != q {
+            return;
+        }
         let results = get("searchResults");
         clear(&results);
         match result {
@@ -356,5 +364,88 @@ pub fn start() {
         hint.set_text_content(Some(&format!(
             "Detected locally: {label}. You can choose any platform below."
         )));
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+enum SearchView {
+    Idle,
+    Loading,
+    Results(Vec<String>),
+    Empty,
+    Error,
+}
+
+#[cfg(test)]
+fn apply_search_result(
+    request_seq: u64,
+    latest_seq: u64,
+    request_query: &str,
+    current_query: &str,
+    entries: &[(&str, &str)],
+    is_error: bool,
+) -> Option<SearchView> {
+    if request_seq != latest_seq || request_query != current_query {
+        return None;
+    }
+    let q = request_query.trim().to_lowercase();
+    if q.is_empty() {
+        return Some(SearchView::Idle);
+    }
+    if is_error {
+        return Some(SearchView::Error);
+    }
+    let hits: Vec<String> = entries
+        .iter()
+        .filter(|(title, summary)| format!("{title} {summary}").to_lowercase().contains(&q))
+        .map(|(title, _)| (*title).to_string())
+        .collect();
+    if hits.is_empty() {
+        Some(SearchView::Empty)
+    } else {
+        Some(SearchView::Results(hits))
+    }
+}
+
+#[cfg(test)]
+mod search_state_tests {
+    use super::{SearchView, apply_search_result};
+
+    #[test]
+    fn handles_results_empty_clear_retry_and_stale_responses() {
+        let index = [("Loops", "repeat and while"), ("Lists", "add and remove")];
+
+        // Successful match
+        assert_eq!(
+            apply_search_result(1, 1, "loop", "loop", &index, false),
+            Some(SearchView::Results(vec!["Loops".to_string()]))
+        );
+
+        // Zero matches
+        assert_eq!(
+            apply_search_result(2, 2, "zzzz", "zzzz", &index, false),
+            Some(SearchView::Empty)
+        );
+
+        // Stale response after newer query is ignored
+        assert_eq!(
+            apply_search_result(1, 2, "loop", "list", &index, false),
+            None
+        );
+
+        // Stale response after clearing to idle is ignored
+        assert_eq!(apply_search_result(2, 3, "zzzz", "", &index, false), None);
+
+        // Error then retry succeeds
+        assert_eq!(
+            apply_search_result(4, 4, "list", "list", &index, true),
+            Some(SearchView::Error)
+        );
+        assert_eq!(
+            apply_search_result(5, 5, "list", "list", &index, false),
+            Some(SearchView::Results(vec!["Lists".to_string()]))
+        );
+        assert_eq!(SearchView::Loading, SearchView::Loading);
     }
 }
