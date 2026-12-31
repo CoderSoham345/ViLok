@@ -607,6 +607,112 @@ fn editor_lines_count_a_lone_carriage_return() {
     );
 }
 
+/// CRLF after text, after nothing and at the end of the file, plus a lone CR.
+/// Bytes: line 1 is 0..13, line 2 is 15..15, line 3 is 17..27, the file ends at 29.
+const CRLF: &str = "show \"\u{e9}\u{1f600}\"\r\n\r\nset a\rto 5\r\n";
+
+/// Offsets of each CR that starts a CRLF in `CRLF`. The next offset is between CR and LF.
+const CRLF_AT: [usize; 3] = [13, 15, 27];
+
+#[test]
+fn reader_positions_between_cr_and_lf_stay_at_the_end_of_the_line() {
+    let map = map(CRLF);
+    for (cr, end, next) in [
+        (CRLF_AT[0], reader(1, 10), reader(2, 1)),
+        (CRLF_AT[1], reader(2, 1), reader(3, 1)),
+        (CRLF_AT[2], reader(3, 11), reader(4, 1)),
+    ] {
+        assert_eq!(&CRLF[cr..cr + 2], "\r\n");
+        assert_eq!(map.reader_position(cr), Some(end), "at CR {cr}");
+        assert_eq!(map.reader_position(cr + 1), Some(end), "after CR {cr}");
+        assert_eq!(map.reader_position(cr + 2), Some(next), "after LF {cr}");
+    }
+}
+
+#[test]
+fn editor_positions_between_cr_and_lf_stay_at_the_end_of_the_line() {
+    let map = map(CRLF);
+    for (cr, end, next) in [
+        (CRLF_AT[0], at(0, 10), at(1, 0)),
+        (CRLF_AT[1], at(1, 0), at(2, 0)),
+        (CRLF_AT[2], at(3, 4), at(4, 0)),
+    ] {
+        assert_eq!(&CRLF[cr..cr + 2], "\r\n");
+        assert_eq!(map.editor_position(cr), Some(end), "at CR {cr}");
+        assert_eq!(map.editor_position(cr + 1), Some(end), "after CR {cr}");
+        assert_eq!(map.editor_position(cr + 2), Some(next), "after LF {cr}");
+    }
+
+    // A range may end there too. Its text still includes the CR.
+    let span = SourceSpan { start: 0, end: 14 };
+    assert_eq!(map.editor_range(span), Some((at(0, 0), at(0, 10))));
+    assert_eq!(map.slice(span), Some("show \"\u{e9}\u{1f600}\"\r"));
+}
+
+#[test]
+fn a_lone_carriage_return_is_not_treated_as_half_of_a_crlf() {
+    for (source, cr, before, after) in [
+        // Inside a statement.
+        (CRLF, 22, (reader(3, 6), at(2, 5)), (reader(3, 7), at(3, 0))),
+        // At the end of the file, with no LF to follow.
+        (
+            "show 1\r",
+            6,
+            (reader(1, 7), at(0, 6)),
+            (reader(1, 8), at(1, 0)),
+        ),
+        // Straight before a CRLF: only the second CR belongs to the line ending.
+        (
+            "show 1\r\r\n",
+            6,
+            (reader(1, 7), at(0, 6)),
+            (reader(1, 8), at(1, 0)),
+        ),
+    ] {
+        let map = map(source);
+        for (offset, (reader, editor)) in [(cr, before), (cr + 1, after)] {
+            assert_eq!(map.reader_position(offset), Some(reader), "{source:?}");
+            assert_eq!(map.editor_position(offset), Some(editor), "{source:?}");
+        }
+    }
+}
+
+#[test]
+fn only_the_last_cr_before_a_line_feed_belongs_to_the_line_ending() {
+    let map = map("show 1\r\r\n");
+    assert_eq!(map.reader_position(8), Some(reader(1, 8)));
+    assert_eq!(map.editor_position(8), Some(at(1, 0)));
+}
+
+#[test]
+fn no_position_is_past_the_content_of_its_line() {
+    for source in [CRLF, NESTED, "\u{feff}\r\n", "\u{feff}note\r\r\n\r\n\r"] {
+        let map = map(source);
+        // Line lengths worked out separately from the prototype's own tables.
+        let reader_lengths: Vec<usize> = source
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .map(|line| line.chars().count())
+            .collect();
+        let editor_lengths: Vec<usize> = source
+            .replace("\r\n", "\n")
+            .split(['\n', '\r'])
+            .map(|line| line.encode_utf16().count())
+            .collect();
+        for offset in (0..=source.len()).filter(|&offset| source.is_char_boundary(offset)) {
+            let reader = map.reader_position(offset).unwrap();
+            // The empty row after a final line ending has no ViLok line.
+            let length = reader_lengths.get(reader.line - 1).copied().unwrap_or(0);
+            assert!(reader.column <= length + 1, "{source:?} {offset}");
+            let editor = map.editor_position(offset).unwrap();
+            assert!(
+                editor.character <= editor_lengths[editor.line],
+                "{source:?} {offset}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_existing_source_limit_is_reused() {
     let budgets = Budgets {

@@ -18,6 +18,9 @@
 //! tab, a combining mark and each part of a joined emoji all count separately.
 //! LSP also ends a line at a lone CR, which ViLok treats as a space, so an
 //! editor line is counted separately and is not always "ViLok line minus 1".
+//!
+//! A CRLF is one line ending. The offset between its CR and LF has the same
+//! reader and editor position as the CR: the end of that line's content.
 
 use vilok::{
     budget::{self, Budgets},
@@ -129,9 +132,18 @@ impl<'a> SourceMap<'a> {
         })
     }
 
+    /// The offset to count up to: unchanged, except that between the CR and LF of
+    /// a CRLF it is the CR. `None` inside a character or past the end.
+    fn position_offset(&self, offset: usize) -> Option<usize> {
+        let (before, after) = self.source.split_at_checked(offset)?;
+        let inside_crlf = before.ends_with('\r') && after.starts_with('\n');
+        Some(if inside_crlf { offset - 1 } else { offset })
+    }
+
     /// Converts a byte offset by counting `char`s. `None` inside a character or past the end.
+    /// Between the CR and LF of a CRLF, this is the end of the line's content.
     pub fn reader_position(&self, offset: usize) -> Option<ReaderPosition> {
-        self.source.get(..offset)?;
+        let offset = self.position_offset(offset)?;
         // Offset 0 before a byte order mark still belongs to line 1.
         let index = self
             .lines
@@ -156,8 +168,9 @@ impl<'a> SourceMap<'a> {
     }
 
     /// Converts a byte offset by counting UTF-16 units. `None` inside a character or past the end.
+    /// Between the CR and LF of a CRLF, this is the end of the line's content.
     pub fn editor_position(&self, offset: usize) -> Option<EditorPosition> {
-        self.source.get(..offset)?;
+        let offset = self.position_offset(offset)?;
         let line = self.editor_starts.partition_point(|start| *start <= offset) - 1;
         let before = self.source.get(self.editor_starts[line]..offset)?;
         Some(EditorPosition {
