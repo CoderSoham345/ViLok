@@ -198,7 +198,10 @@ fn gallery_filter() {
     let cat = optional("exampleCategory")
         .map(|v| v.unchecked_into::<HtmlSelectElement>().value())
         .unwrap_or_else(|| "all".into());
-    for card in all("[data-example-card]") {
+    let cards = all("[data-example-card]");
+    let total = cards.len();
+    let mut visible = 0usize;
+    for card in cards {
         let matches = q.is_empty()
             || card
                 .get_attribute("data-search-text")
@@ -207,9 +210,34 @@ fn gallery_filter() {
                 .contains(&q);
         let category =
             cat == "all" || card.get_attribute("data-category").as_deref() == Some(cat.as_str());
-        card.unchecked_into::<HtmlElement>()
-            .set_hidden(!(matches && category));
+        let show = matches && category;
+        if show {
+            visible += 1;
+        }
+        card.unchecked_into::<HtmlElement>().set_hidden(!show);
     }
+    let has_filter = !q.is_empty() || cat != "all";
+    if let Some(count) = optional("exampleMatchCount") {
+        let label = if total == 1 { "example" } else { "examples" };
+        count.set_text_content(Some(&format!("Showing {visible} of {total} {label}")));
+    }
+    if let Some(clear_btn) = optional("clearGalleryFilters") {
+        clear_btn.set_hidden(!has_filter);
+    }
+    if let Some(empty) = optional("exampleNoMatches") {
+        empty.set_hidden(visible > 0);
+    }
+}
+fn reset_gallery_filters() {
+    if let Some(i) = optional("exampleSearch") {
+        let inp = i.unchecked_into::<HtmlInputElement>();
+        inp.set_value("");
+        let _ = inp.focus();
+    }
+    if let Some(sel) = optional("exampleCategory") {
+        sel.unchecked_into::<HtmlSelectElement>().set_value("all");
+    }
+    gallery_filter();
 }
 pub fn start() {
     theme("vilok-site-theme");
@@ -335,6 +363,15 @@ pub fn start() {
     }
     if let Some(i) = optional("exampleCategory") {
         event(&i, "change", |_| gallery_filter());
+    }
+    if let Some(btn) = optional("clearGalleryFilters") {
+        event(&btn, "click", |_| reset_gallery_filters());
+    }
+    if let Some(btn) = optional("resetGalleryFiltersEmpty") {
+        event(&btn, "click", |_| reset_gallery_filters());
+    }
+    if optional("exampleSearch").is_some() || optional("exampleCategory").is_some() {
+        gallery_filter();
     }
     if let Some(frame) = all(".playground-frame").into_iter().next() {
         let frame: HtmlIFrameElement = frame.unchecked_into();
