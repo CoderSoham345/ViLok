@@ -27,6 +27,7 @@ interpreter but not yet approved as stable language behavior.
 | [shopping.vilok](../examples/shopping.vilok) | Stable | Shopping totals and customer input |
 | [student-marks.vilok](../examples/student-marks.vilok) | Candidate ([decisions](decisions.md)) | Numeric list summaries and sorting |
 | [task-composition.vilok](../examples/task-composition.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition |
+| [task-order.vilok](../examples/task-order.vilok) | Stable ([guide](guide.md)) | Map and filter with tasks written later in the file |
 | [task-list-calculator.vilok](../examples/task-list-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate tasks with list inputs |
 | [text-tidy.vilok](../examples/text-tidy.vilok) | Stable | Text cleanup, split, join and search |
 | [try-basics.vilok](../examples/try-basics.vilok) | Stable ([specification](specification.md)) | Approved `try` failure handling |

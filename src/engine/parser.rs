@@ -17,7 +17,21 @@ struct Names<'a> {
 #[derive(Clone)]
 struct TaskSignature<'a> {
     parameters: Vec<TaskParameter<'a>>,
-    return_kind: Kind,
+    /// Unknown until the task body is checked. A procedure never has one.
+    return_kind: Option<Kind>,
+}
+
+impl<'a> TaskSignature<'a> {
+    /// The kind a checked call gives back. A task is always checked after the
+    /// tasks it uses, so a missing kind is refused here and never guessed.
+    fn call_kind(&self, allow_procedure: bool) -> Result<Kind, String> {
+        match self.return_kind {
+            Some(kind) => Ok(kind),
+            // 'do' ignores this kind; a procedure gives nothing back.
+            None if allow_procedure => Ok(Kind::Number),
+            None => Err("Task return dependencies could not be resolved.".into()),
+        }
+    }
 }
 
 impl<'a> Names<'a> {
@@ -61,6 +75,26 @@ fn task_name_suggestion<'a>(names: &Names<'a>, word: &str) -> Option<&'a str> {
     }
     suggestion.copied()
 }
+
+/// The word in a step that names the task to run, if the step has a place for
+/// one. This is the only list of those places: the checking order and the
+/// recursion check both come from it.
+fn task_position<'a>(tokens: &[&'a str]) -> Option<&'a str> {
+    match tokens {
+        // These two start a block, even when a task has the same name.
+        ["set", _, "to", "record"] => None,
+        ["set", _, "to", "table"] if cfg!(feature = "candidate-tables") => None,
+        ["set", _, "to", "map" | "filter", _, "using", task]
+        | ["do", task]
+        | ["do", task, "using", ..]
+        | ["set", _, "to", task]
+        | ["set", _, "to", task, "using", ..]
+        | ["set", _, "as", _, "to", task]
+        | ["set", _, "as", _, "to", task, "using", ..] => Some(task),
+        _ => None,
+    }
+}
+
 const SMART_QUOTES: [char; 2] = ['“', '”'];
 const QUOTE_HELP: &str =
     "Use straight double quotes, like \"Hello\". Replace the curly quotes around the text.";
@@ -2080,7 +2114,7 @@ fn task_call<'a>(
         return Ok(Some(ParsedTaskCall {
             name: task_name,
             arguments: Vec::new(),
-            return_kind: signature.return_kind,
+            return_kind: signature.call_kind(allow_procedure)?,
         }));
     }
     if parts.get(1) != Some(&"using") {
@@ -2152,7 +2186,7 @@ fn task_call<'a>(
     Ok(Some(ParsedTaskCall {
         name: task_name,
         arguments,
-        return_kind: signature.return_kind,
+        return_kind: signature.call_kind(allow_procedure)?,
     }))
 }
 
@@ -4403,7 +4437,7 @@ impl<'a> Parser<'a> {
                         kind_name(source_kind)
                     ));
                 }
-                if task.return_kind != source_kind {
+                if task.return_kind != Some(source_kind) {
                     return Err(format!(
                         "Task '{task_name}' must return {}, the kind held by this list.",
                         kind_name(source_kind)
@@ -4460,7 +4494,7 @@ impl<'a> Parser<'a> {
                         kind_name(source_kind)
                     ));
                 }
-                if task.return_kind != Kind::Boolean {
+                if task.return_kind != Some(Kind::Boolean) {
                     return Err(format!(
                         "Task '{task_name}' must return yes or no to filter this list."
                     ));
@@ -5277,8 +5311,7 @@ pub(super) fn check_project<'a>(
         let task_name = task.header[1];
         let mut calls = Vec::new();
         for (_, line) in &task.body {
-            if let Some(to) = line.iter().position(|word| *word == "to")
-                && let Some(&called) = line.get(to + 1)
+            if let Some(called) = task_position(line)
                 && task_names.contains(called)
                 && !calls.contains(&called)
             {
@@ -5345,7 +5378,7 @@ pub(super) fn check_project<'a>(
             name,
             TaskSignature {
                 parameters: parameters.clone(),
-                return_kind: Kind::Number,
+                return_kind: None,
             },
         );
         parsed_headers.push((name, parameters));
@@ -5397,7 +5430,7 @@ pub(super) fn check_project<'a>(
             name,
             TaskSignature {
                 parameters: task.parameters.clone(),
-                return_kind: task.return_kind,
+                return_kind: Some(task.return_kind),
             },
         );
         tasks.push(task);
