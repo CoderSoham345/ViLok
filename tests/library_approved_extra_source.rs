@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! Catalog 1.1.0: the eight extension calls that are on in every build with
-//! the pure library. The sixteen that repeat existing wording stay behind
+//! the pure library enabled. The sixteen that repeat existing wording stay behind
 //! `candidate-library-extended`.
 use std::process::Command;
 

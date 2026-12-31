@@ -27,7 +27,7 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | [Typed tables](table-source.md) | Approved table columns, ordered rows, checked cell reads and mutations |
 | [Typed dictionaries](bounded-dictionaries.md) | Approved text-key lookup, checked updates and ordered key snapshots |
 | [BigDecimal](big-decimal.md) | Approved separate bounded high-precision decimal kind |
-| [Library extension 1.1.0](library-extension.md) | Eight `math`, `stats` and `text` library functions on by default; sixteen that repeat core wording behind an opt-in feature |
+| [Library extension 1.1.0](library-extension.md) | Eight `math`, `stats` and `text` library functions on with the pure library enabled; sixteen that repeat core wording behind an opt-in feature |
 | [Program structure](program-structure.md) | Notes, tasks, private names, several files, add-ons |
 | [Error handling](error-handling.md) | Message shape, `try` / `otherwise`, when to retry, and the candidate `try` implementation |
 | [Structured failure](structured-failure.md) | Failure classes, `try`/`otherwise` semantics and the engine-integration path |

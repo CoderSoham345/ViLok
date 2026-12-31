@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! Candidate catalog 1.1.0: `math.*`, `stats.*` and the added `text.*` calls.
-//! Eight of them are on in every build (see `library_approved_extra_source.rs`);
+//! Eight are on whenever the pure library is enabled (see `library_approved_extra_source.rs`);
 //! this example also uses the sixteen that stay behind the opt-in.
 //! Runs in CI through `cargo test --locked --all-features`; ordinary builds
 //! must keep rejecting the opt-in names before any step runs.

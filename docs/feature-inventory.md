@@ -32,6 +32,7 @@ not implemented. Approval lives only in [decisions.md](decisions.md).
 | Typed dictionaries | Approved source grammar with homogeneous scalar values, exact text keys, checked reads/updates/deletion and ordered snapshots ([details](design/bounded-dictionaries.md)) |
 | High-precision numbers | Separate BigDecimal kind, explicit text conversion and division precision; [approved grammar](design/big-decimal.md) |
 | Pure standard library | Closed checked qualified calls for Unicode text, typed JSON, typed CSV tables, and exact dimensional quantities ([catalog](design/pure-library-source.md)) |
+| Library catalog 1.1.0 | `math.truncate`, `math.factorial`, `math.combinations`, `math.permutations`, `stats.product`, `stats.variance`, `stats.sample_variance`, `text.reverse` in every build with the pure library enabled ([details](design/pure-library-source.md#math-statistics-and-text-added-in-110)) |
 
 Compatibility: `count from ... to ... as place` remains accepted by the approved numeric-range decision. `stop repeating` and `skip this item` are implemented aliases, not canonical teaching syntax.
 
@@ -58,7 +59,7 @@ Compatibility: `count from ... to ... as place` remains accepted by the approved
 | Text padding | `padded left/right text to width` |
 | Diagnostics JSON | `vilok diagnostics file.vilok` |
 | Condition candidates | `otherwise if`, `is between`, `is empty` |
-| Library catalog 1.1.0 | 8 new `math.*`, `stats.*` and `text.*` calls on in every build; 16 more that repeat existing wording behind the opt-in `candidate-library-extended` feature ([details](design/library-extension.md)) |
+| Library aliases (1.1.0-candidate) | 16 `math.*`, `stats.*` and `text.*` calls that repeat existing wording, behind the opt-in `candidate-library-extended` feature ([list](design/library-extension.md#same-meaning-as-existing-wording)) |
 | Type inspection | `type of value`; static checks `is a number`, `is text`, `is a boolean/list/record` |
 
 The forms in this table run in the shared interpreter, but they must remain

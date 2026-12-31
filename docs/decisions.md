@@ -266,7 +266,8 @@ These are Claude's observations, not Sajid's decisions.
 - Date: 2026-12-31
 - Decision: Sajid asked for the library extension from #294 to be switched on
   without repeating wording the core already has. Catalog 1.1.0 turns on eight
-  calls in every build with the pure library: `math.truncate`,
+  calls in every build with the pure library enabled (`--no-default-features`
+  still opts out): `math.truncate`,
   `math.factorial`, `math.combinations`, `math.permutations`, `stats.product`,
   `stats.variance`, `stats.sample_variance` and `text.reverse`.
 - Held back: the sixteen calls listed under "Same meaning as existing wording"

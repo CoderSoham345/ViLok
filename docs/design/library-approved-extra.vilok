@@ -1,4 +1,4 @@
-note Catalog 1.1.0: the eight new library calls that are on in every build.
+note Catalog 1.1.0: the eight new library calls, on in every build with the pure library enabled.
 note Run with: cargo run -- run docs/design/library-approved-extra.vilok
 set price to -18.75
 set whole_part to library math.truncate using price
