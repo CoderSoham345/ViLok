@@ -1,6 +1,6 @@
 # Deterministic Source Formatting (Proposal)
 
-Part of #ISSUE_NUM. Proposal-only design; no automatic in-place overwriting, no new syntax, no new dependencies, and no new host capabilities.
+Part of #275. Proposal-only design; no automatic in-place overwriting, no new syntax, no new dependencies, and no new host capabilities.
 
 ## Goal
 Normalize indentation and horizontal spacing for approved ViLok programs while strictly preserving:
@@ -18,3 +18,5 @@ Normalize indentation and horizontal spacing for approved ViLok programs while s
 - Read-only pure function returning `Result<String, String>`; never overwrites files.
 - `#![forbid(unsafe_code)]`, pure Rust, no new dependencies, and no host capabilities.
 - Bounded input size (`MAX_FORMAT_BYTES`) and bounded nesting depth (`MAX_FORMAT_DEPTH`).
+## Limitations & Scope
+This proposal-only prototype demonstrates conservative line-ending normalization (\r\n -> \n) and deterministic trailing-newline handling without adding extra blank lines on repeated runs. It does **not** perform full AST-level or parser-aware semantic equivalence proofs—validity checks alone do not prove semantic equivalence.

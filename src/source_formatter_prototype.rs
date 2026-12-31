@@ -17,7 +17,7 @@ pub fn format_source(input: &str) -> Result<String, String> {
 
     let mut out = String::with_capacity(input.len());
     let mut depth: usize = 0;
-    for line in input.split('\n') {
+    for line in input.lines() {
         let raw = line.strip_suffix('\r').unwrap_or(line);
         let trimmed = raw.trim();
         if trimmed.is_empty() {
