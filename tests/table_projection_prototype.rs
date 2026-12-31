@@ -203,16 +203,26 @@ fn budget_rejection_fails_atomically_on_cell_column_and_cumulative_work_limits()
                 source: "price".to_string(),
                 alias: Some("c2".to_string()),
             },
+            ProjectionItem::Select {
+                source: "item".to_string(),
+                alias: Some("c3".to_string()),
+            },
+            ProjectionItem::Select {
+                source: "price".to_string(),
+                alias: Some("c4".to_string()),
+            },
         ],
         budget: TableBudget {
-            max_columns: 1,
+            max_columns: 3,
             ..TableBudget::default()
         },
     };
-    assert!(matches!(
+    assert_eq!(
         project_table(&input, &tight_columns),
-        Err(ProjectionError::TableLimit(_))
-    ));
+        Err(ProjectionError::TableLimit(
+            "projection column count 4 exceeds limit 3".to_string()
+        ))
+    );
     assert_eq!(input, snapshot);
 
     // Input validation + 1 row fits under max_work, but 2 rows cumulatively exceed it.

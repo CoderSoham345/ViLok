@@ -19,7 +19,7 @@ Builds directly on `vilok::table_prototype::{Table, Column, Cell, ColumnKind, Ta
 
 ## Bounded Resource Accounting & Atomic Failure
 - Input tables are borrowed immutably (`&Table`) and validated with `table.validate_for_budget(budget, &mut work)`.
-- Output tables are built in a fresh `Table::empty(out_schema, budget)` buffer, inserting rows via `Table::add_row(new_row, budget)` so `max_rows`, `max_columns`, `max_bytes`, `max_cell_bytes`, and `max_work` are enforced on both input and output.
+- Output tables are built in a fresh `Table::empty(out_schema, budget)` buffer, inserting rows via `Table::add_rows_with_work(out_rows, spec.budget, &mut work)` so validation, projection, and output insertion share a single cumulative `work` counter so `max_rows`, `max_columns`, `max_bytes`, `max_cell_bytes`, and `max_work` are enforced on both input and output.
 - Any error discards the partial output buffer and returns `Err(ProjectionError)`, leaving the input untouched.
 
 ## Constraints
