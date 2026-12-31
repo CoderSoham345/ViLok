@@ -326,6 +326,8 @@ fn run_vilok_bridge_validates_source_kinds_and_supports_numeric_and_text_apps() 
         "   leading and trailing   ",
         "",
         "prefix: middle: suffix",
+        "---VILOK-RESULT---",
+        "before ---VILOK-RESULT--- after",
     ] {
         text_win.dispatch(Event::Edit(Id(1), sample)).unwrap();
         text_win.dispatch(Event::Activate(Id(2))).unwrap();

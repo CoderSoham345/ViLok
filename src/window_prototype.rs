@@ -409,24 +409,30 @@ fn charge(steps: &mut usize, cost: usize) -> Result<(), Error> {
 
 /// Extracts the exact result payload emitted after [`RESULT_MARKER`], stripping
 /// only the single trailing newline written by `show` (preserving colons,
-/// leading/trailing whitespace, and empty strings verbatim).
+/// leading/trailing whitespace, empty strings, and even literal occurrences of
+/// `RESULT_MARKER` inside user text verbatim).
+///
+/// Because ViLok `ask` prompts only emit `[a-z_]+: ` identifier names, the
+/// first occurrence of `RESULT_MARKER` followed by a newline is unambiguously
+/// the program's result boundary.
 fn extract_vilok_result(stdout: &str) -> Result<&str, Error> {
-    let crlf = "---VILOK-RESULT---\r\n";
-    let lf = "---VILOK-RESULT---\n";
-    let (pos, len) = if let Some(pos) = stdout.find(crlf) {
-        (pos, crlf.len())
-    } else if let Some(pos) = stdout.find(lf) {
-        (pos, lf.len())
-    } else {
-        return Err(Error::Arithmetic);
-    };
-    let rest = &stdout[pos + len..];
-    if rest.contains(RESULT_MARKER) {
-        return Err(Error::Arithmetic);
+    let mut offset = 0;
+    while let Some(rel) = stdout[offset..].find(RESULT_MARKER) {
+        let after = offset + rel + RESULT_MARKER.len();
+        let rest = if let Some(r) = stdout[after..].strip_prefix("\r\n") {
+            r
+        } else if let Some(r) = stdout[after..].strip_prefix('\n') {
+            r
+        } else {
+            offset = after;
+            continue;
+        };
+        return rest
+            .strip_suffix("\r\n")
+            .or_else(|| rest.strip_suffix('\n'))
+            .ok_or(Error::Arithmetic);
     }
-    rest.strip_suffix("\r\n")
-        .or_else(|| rest.strip_suffix('\n'))
-        .ok_or(Error::Arithmetic)
+    Err(Error::Arithmetic)
 }
 
 #[cfg(test)]
