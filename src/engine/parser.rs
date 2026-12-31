@@ -5099,21 +5099,54 @@ fn task_definition<'a>(
     })
 }
 
-pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
-    let error = |line: usize, why: String| format!("Line {line}: {why} No steps ran.");
+fn source_sections<'a>(
+    source: &'a str,
+    preceding_lines: usize,
+) -> Result<TaskSections<'a>, SourceError> {
     let mut lines = Vec::new();
     for (index, text) in source.trim_start_matches('\u{feff}').lines().enumerate() {
         let trimmed = text.trim();
         if trimmed.is_empty() || is_note_line(trimmed) {
             continue;
         }
-        let line = index + 1;
-        lines.push((line, words(trimmed).map_err(|why| error(line, why))?));
+        let line = preceding_lines + index + 1;
+        lines.push((line, words(trimmed).map_err(|why| (line, why))?));
     }
+    split_tasks(lines)
+}
+
+pub(super) fn check_project<'a>(
+    source: &'a str,
+    task_sources: &[&'a str],
+) -> Result<Program<'a>, String> {
+    let error = |line: usize, why: String| format!("Line {line}: {why} No steps ran.");
     let TaskSections {
         main: main_lines,
-        tasks: raw_tasks,
-    } = split_tasks(lines).map_err(|(line, why)| error(line, why))?;
+        tasks: mut raw_tasks,
+    } = source_sections(source, 0).map_err(|(line, why)| error(line, why))?;
+    let mut preceding_lines = source.trim_start_matches('\u{feff}').lines().count();
+    for &task_source in task_sources {
+        // Parse each file's boundaries independently. An unfinished task in
+        // one file must never be completed by tokens from a different file.
+        let sections = source_sections(task_source, preceding_lines)
+            .map_err(|(line, why)| error(line, why))?;
+        if let Some((line, _)) = sections.main.first() {
+            return Err(error(
+                *line,
+                "A task file may contain only tasks and notes. Put main steps in the entry program."
+                    .into(),
+            ));
+        }
+        if sections.tasks.len() > MAX_TASKS - raw_tasks.len() {
+            let line = sections.tasks[MAX_TASKS - raw_tasks.len()].line;
+            return Err(error(
+                line,
+                format!("A program can define at most {MAX_TASKS} tasks."),
+            ));
+        }
+        raw_tasks.extend(sections.tasks);
+        preceding_lines += task_source.trim_start_matches('\u{feff}').lines().count();
+    }
     let mut task_names = HashSet::new();
     for task in &raw_tasks {
         let Some(task_name) = task.header.get(1).copied() else {
