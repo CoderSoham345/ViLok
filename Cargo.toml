@@ -29,6 +29,8 @@ candidate-sets = []
 # Approved pure static library; retain explicit no-default-features opt-out.
 candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "candidate-tables"]
 
-# Candidate catalog 1.1.0 additions (math.*, stats.* and more text.*), opt-in
-# until Sajid approves them; implies the approved pure library.
+# Catalog 1.1.0 switches on eight new math, stats and text calls with the pure
+# library. This opt-in adds the sixteen candidate calls that repeat existing
+# wording (stats.sum, math.square_root, text.split and so on) until Sajid
+# decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]

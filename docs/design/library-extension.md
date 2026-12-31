@@ -1,10 +1,15 @@
 # Pure library extension: catalog 1.1.0 candidate
 
-> **Status:** Candidate. Implemented in the shared Rust interpreter and tested,
-> but not approved. Ordinary builds keep the approved [catalog 1.0.0](pure-library-source.md)
-> unchanged. A host opts in with the `candidate-library-extended` Cargo
-> feature; without it every name below is an unknown function at check time,
-> before any step runs. Part of #214.
+> **Status:** Partly on. Eight calls that add new meaning are part of
+> catalog 1.1.0 and work in every build with the pure library:
+> `math.truncate`, `math.factorial`, `math.combinations`,
+> `math.permutations`, `stats.product`, `stats.variance`,
+> `stats.sample_variance` and `text.reverse`. The other sixteen repeat
+> wording the core already has (see the table below), so they stay
+> candidates: a host opts in with the `candidate-library-extended` Cargo
+> feature, and without it those names are unknown at check time, before any
+> step runs. [Runnable example of the eight](library-approved-extra.vilok).
+> Part of #214.
 
 The extension adds 24 functions in three groups: exact number helpers
 (`math`), statistics over number lists (`stats`) and more text helpers
@@ -45,6 +50,7 @@ to the `default` feature list in `Cargo.toml` and record the decision in
 Like catalog 1.0.0, which already has `text.length` beside `length of`, some
 entries give a qualified library name to something the core can already say.
 They return the same result, so a reviewer can keep or drop them as a group.
+All sixteen calls in this table are still off in ordinary builds.
 
 | Library call | Existing wording | Status of the wording |
 | --- | --- | --- |
