@@ -20,7 +20,8 @@ set parts to library text.split using "tea,milk,sugar", ","
 Try the [runnable example](library-extension-source.vilok):
 
 ```sh
-cargo run --features candidate-library-extended -- run docs/design/library-extension-source.vilok
+cargo run --locked --features candidate-library-extended -- check docs/design/library-extension-source.vilok
+cargo run --locked --features candidate-library-extended -- run docs/design/library-extension-source.vilok
 ```
 
 To approve the catalog for ordinary builds, add `candidate-library-extended`
@@ -69,7 +70,8 @@ whole-number gcd, lcm, sign, parity and divisibility (#225).
 
 ## Math
 
-All inputs and results are ordinary exact Numbers.
+All inputs and results are ordinary exact Numbers. The input descriptions
+name the parameters; they do not introduce new kinds.
 
 | Function | Inputs | Result |
 | --- | --- | --- |
@@ -96,10 +98,29 @@ All inputs and results are ordinary exact Numbers.
   numbers with `0 <= k <= n`. Every step is checked, so a result above the
   Number range fails instead of wrapping.
 
+Run a small example covering every math function in the opt-in build:
+
+```vilok
+show library math.absolute using -3
+show library math.floor using 1.5
+show library math.ceiling using 1.5
+show library math.truncate using -1.5
+show library math.minimum using 3, 5
+show library math.maximum using 3, 5
+show library math.power using 2, 3
+show library math.square_root using 2, 4
+show library math.factorial using 5
+show library math.combinations using 5, 2
+show library math.permutations using 5, 2
+```
+
+Expected: `3`, `1`, `2`, `-1`, `3`, `5`, `8`, `1.4142`,
+`120`, `10`, `20`.
+
 ## Statistics
 
-Inputs are lists of numbers. Median, percentile, spread and modes already
-have approved source wording (`median of scores` and so on), so they are not
+Inputs are lists of numbers; all results are ordinary numbers. Median,
+percentile, spread and modes already have approved source wording (`median of scores` and so on), so they are not
 repeated in the library.
 
 | Function | Inputs | Result |
@@ -128,6 +149,21 @@ repeated in the library.
 - For standard deviation, take the square root of the variance:
   `library math.square_root using spread, 4`.
 
+This sample uses one existing numeric list for every statistics call:
+
+```vilok
+set scores to list of 1, 2, 3
+show library stats.sum using scores
+show library stats.product using scores
+show library stats.mean using scores
+show library stats.minimum using scores
+show library stats.maximum using scores
+show library stats.variance using scores
+show library stats.sample_variance using scores
+```
+
+Expected: `6`, `6`, `2`, `1`, `3`, `0.6666666667`, `1`.
+
 ## Text
 
 These add to the approved `text.*` functions and follow the same Unicode
@@ -136,12 +172,12 @@ never normalize text or change its case.
 
 | Function | Inputs | Result |
 | --- | --- | --- |
-| `text.reverse` | text | the characters in reverse order |
-| `text.repeat` | text, count | the text repeated a whole number of times |
-| `text.count` | text, search text | non-overlapping matches |
-| `text.replace` | text, old, new | every literal match of `old` replaced |
-| `text.split` | text, separator | list of pieces, keeping empty pieces |
-| `text.join` | list of text, separator | one text with the separator between items |
+| `text.reverse` | text | text (reverse scalar order) |
+| `text.repeat` | text, number (count) | text (repeated a whole number of times) |
+| `text.count` | text, text (search) | number (non-overlapping matches) |
+| `text.replace` | text, text (old), text (new) | text (every literal match replaced) |
+| `text.split` | text, text (separator) | list of text (keeping empty pieces) |
+| `text.join` | list of text, text (separator) | text (separator between items) |
 
 - `text.reverse` reverses Unicode scalar values. A letter written with a
   separate combining mark, such as many Bangla or Hindi vowel signs, can
@@ -154,15 +190,37 @@ never normalize text or change its case.
   so a piece with a tab or other control character fails. Empty pieces are
   kept, so `text.join` with the same separator gives the original text back.
 
+Try the text calls in the candidate-enabled interpreter:
+
+```vilok
+show library text.reverse using "abc"
+show library text.repeat using "ab", 3
+show library text.count using "banana", "an"
+show library text.replace using "a.b", ".", "-"
+set parts to library text.split using "a,,b", ","
+show length of parts
+show library text.join using parts, "+"
+```
+
+Expected: `cba`, `ababab`, `2`, `a-b`, `3`, `a++b`.
+
+The platform and resource rules are shared with
+[the approved catalog](pure-library-source.md#shared-limits-and-verification)
+when the host is built with the candidate feature. The normal browser build
+does not enable the candidate.
+
 ## Tests
 
 - Unit tests for every function, including edges, limits and recoverable
-  versus fatal errors: `src/engine/library_math.rs`,
-  `src/engine/library_stats.rs`, `src/engine/library_text_extra.rs`. They run
+  versus fatal errors: [math](../../src/engine/library_math.rs),
+  [statistics](../../src/engine/library_stats.rs),
+  [text](../../src/engine/library_text_extra.rs). They run
   in every build.
-- Source tests in `tests/library_extended_source.rs` check the example in the
+- [Source tests](../../tests/library_extended_source.rs) check the example in the
   native runner and the playground engine, check-time rejection of wrong
   kinds and arity, `try` recovery without changing inputs, and limits that
   stop the run even inside `try`. With ordinary features the same test
   checks that the names stay unknown and nothing runs. CI runs the feature
   through `cargo test --locked --all-features`.
+- [Documentation example tests](../../tests/library_reference_examples.rs) also
+  run the inline examples with and without the candidate feature.
