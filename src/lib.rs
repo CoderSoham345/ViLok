@@ -8,6 +8,7 @@ pub mod engine;
 pub mod failure;
 pub mod json_prototype;
 pub mod list;
+pub mod markup_prototype;
 pub mod matrix_prototype;
 pub mod nested_collection_prototype;
 pub mod pattern_match_prototype;
@@ -19,6 +20,7 @@ pub mod table_prototype;
 pub mod task;
 pub mod tuple_prototype;
 mod units_prototype;
+pub mod uri_prototype;
 pub mod web;
 
 #[cfg(target_arch = "wasm32")]
