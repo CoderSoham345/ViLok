@@ -1284,3 +1284,16 @@ fn playground_check_and_run_keep_focus_and_announce_results() {
     assert!(ui.contains("attr(&btn, \"aria-disabled\""));
     assert!(css.contains(".btn[aria-disabled=\"true\"]"));
 }
+
+#[test]
+fn playground_syntax_reference_tab_and_approved_content() {
+    let html = std::fs::read_to_string("playground/index.html").unwrap();
+    assert!(html.contains("id=\"tabSyntax\""));
+    assert!(html.contains("id=\"panelSyntax\""));
+    let rs = std::fs::read_to_string("web-ui/src/playground.rs").unwrap();
+    assert!(rs.contains("fn render_syntax_reference()"));
+    assert!(rs.contains("SYNTAX_REFERENCE"));
+    assert!(rs.contains("\"Approved\""));
+    assert!(rs.contains("\"Candidate\""));
+    assert!(rs.contains("syntaxSearchInput"));
+}

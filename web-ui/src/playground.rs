@@ -887,6 +887,7 @@ fn wire() {
         STATE.with(|s| s.borrow_mut().done.clear());
         save_progress();
         render_lessons();
+        render_syntax_reference();
         term("term-status", "Lesson progress cleared.", None);
     });
     event_id("findBtn", "click", |_| {
@@ -1015,6 +1016,7 @@ fn wire() {
             });
             save_progress();
             render_lessons();
+            render_syntax_reference();
         }
         if let Some(b) = closest(&e, "[data-load-example]")
             && let Some(id) = b.get_attribute("data-load-example")
@@ -1076,6 +1078,7 @@ pub fn start() {
         append(&s, &opt);
     }
     render_lessons();
+    render_syntax_reference();
     render_gallery();
     render_ai();
     wire();
@@ -1119,4 +1122,143 @@ pub fn start() {
         load(current(), true);
     }
     spawn_worker();
+}
+
+#[derive(Clone, Copy)]
+struct SyntaxEntry {
+    category: &'static str,
+    title: &'static str,
+    status: &'static str,
+    snippet: &'static str,
+    note: &'static str,
+}
+
+const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
+    SyntaxEntry {
+        category: "Variables & IO",
+        title: "Store and print values",
+        status: "Approved",
+        snippet: "name = \"ViLok\"\nshow name",
+        note: "Assign values with = and print with show.",
+    },
+    SyntaxEntry {
+        category: "Variables & IO",
+        title: "Ask for user input",
+        status: "Approved",
+        snippet: "ask \"Your name?\" into user",
+        note: "Reads one line from Input lines upfront.",
+    },
+    SyntaxEntry {
+        category: "Control Flow",
+        title: "Conditional branch",
+        status: "Approved",
+        snippet: "if x > 0\n  show \"positive\"\nelse\n  show \"zero or negative\"\nend if",
+        note: "Always close blocks with matching end keyword.",
+    },
+    SyntaxEntry {
+        category: "Control Flow",
+        title: "Count loop",
+        status: "Approved",
+        snippet: "count from 1 to 3 as i\n  show i\nend count",
+        note: "Repeats with an explicit loop variable.",
+    },
+    SyntaxEntry {
+        category: "Collections & Functions",
+        title: "Reusable task",
+        status: "Approved",
+        snippet: "task greet with who\n  show who\nend task",
+        note: "Define named tasks with explicit parameters.",
+    },
+    SyntaxEntry {
+        category: "Collections & Functions",
+        title: "Lists",
+        status: "Approved",
+        snippet: "items = [\"a\", \"b\", \"c\"]",
+        note: "Ordered collection of values.",
+    },
+    SyntaxEntry {
+        category: "Candidate",
+        title: "Formatting & units prototypes",
+        status: "Candidate",
+        snippet: "// Proposal-only prototypes; not active syntax",
+        note: "Do not use in playground programs until formally approved.",
+    },
+];
+
+fn render_syntax_items(list_el: &Element, category: &str, query: &str) {
+    clear(list_el);
+    let q = query.trim().to_lowercase();
+    let mut shown = 0usize;
+    for entry in SYNTAX_REFERENCE {
+        let cat_ok = category == "All" || entry.category == category;
+        let q_ok = q.is_empty()
+            || format!(
+                "{} {} {} {} {}",
+                entry.category, entry.title, entry.status, entry.snippet, entry.note
+            )
+            .to_lowercase()
+            .contains(&q);
+        if !cat_ok || !q_ok {
+            continue;
+        }
+        shown += 1;
+        let card = element("article", "res-item", "");
+        append(&card, &element("h3", "res-title", entry.title));
+        append(
+            &card,
+            &element(
+                "div",
+                "res-meta",
+                &format!("{} · {}", entry.category, entry.status),
+            ),
+        );
+        append(&card, &element("pre", "res-code", entry.snippet));
+        append(&card, &element("p", "res-desc", entry.note));
+        append(list_el, &card);
+    }
+    if shown == 0 {
+        let empty = element("article", "res-item", "");
+        append(&empty, &element("h3", "res-title", "No matching syntax"));
+        append(
+            &empty,
+            &element(
+                "p",
+                "res-desc",
+                "Try another keyword or switch category to All.",
+            ),
+        );
+        append(list_el, &empty);
+    }
+}
+
+fn render_syntax_reference() {
+    let Some(panel) = optional("panelSyntax") else {
+        return;
+    };
+    clear(&panel);
+    let search_wrap = element("div", "res-item", "");
+    let label = element("label", "res-meta", "Filter approved syntax");
+    attr(&label, "for", "syntaxSearchInput");
+    let search_inp = element("input", "input-lines", "");
+    attr(&search_inp, "id", "syntaxSearchInput");
+    attr(&search_inp, "type", "search");
+    attr(
+        &search_inp,
+        "placeholder",
+        "Search syntax (e.g. if, task, ask)...",
+    );
+    append(&search_wrap, &label);
+    append(&search_wrap, &search_inp);
+    append(&panel, &search_wrap);
+
+    let list_el = element("div", "", "");
+    attr(&list_el, "id", "syntaxList");
+    append(&panel, &list_el);
+
+    render_syntax_items(&list_el, "All", "");
+    let list_clone = list_el.clone();
+    event(&search_inp, "input", move |_| {
+        let q = input("syntaxSearchInput").value();
+        render_syntax_items(&list_clone, "All", &q);
+    });
 }
