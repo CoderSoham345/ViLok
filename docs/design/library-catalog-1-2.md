@@ -39,19 +39,22 @@ each final value has to fit the Number range. Divisions round like `/`:
 
 | Function | Inputs | Result | What it does |
 | --- | --- | --- | --- |
-| stats.standard_deviation | numbers, places | number | Square root of `stats.variance`, rounded to `places` (a whole number from 0 through 10). |
-| stats.sample_standard_deviation | numbers, places | number | Square root of `stats.sample_variance`. Needs at least two numbers. |
+| stats.standard_deviation | numbers, places | number | Population standard deviation, rounded once to `places` (a whole number from 0 through 10). |
+| stats.sample_standard_deviation | numbers, places | number | Sample standard deviation (divides by n - 1), rounded the same way. Needs at least two numbers. |
 | stats.weighted_mean | values, weights | number | `sum(value × weight) / sum(weight)`. One weight per value, no negative weights, at least one weight above 0. |
 | stats.cumulative_sums | numbers | list of numbers | Running totals: `10, 20, 30` gives `10, 30, 60`. |
 | stats.sliding_sums | numbers, window | list of numbers | Sum of each run of `window` neighbours: `10, 20, 30, 40` over 2 gives `30, 50, 70`. |
-| stats.moving_averages | numbers, window | list of numbers | Each sliding sum divided by `window`, rounded like `/`. |
+| stats.moving_averages | numbers, window | list of numbers | Each sliding sum divided by `window`, rounded like `/`. The sum is kept exact, so an average can be shown even when its sum is too large for a Number. |
 
 An empty list, a window that is not a whole number from 1 through the list
 length, a places count outside 0 to 10, mismatched lengths and bad weights
 are data errors that `try` can catch. Step and list limits always stop the
-run. Standard deviations take the square root of the variance as
-`stats.variance` returns it (already rounded to 10 places), then round once
-to the requested places. The moving-window rules follow the
+run. Standard deviations take the square root of the exact variance ratio,
+never of a rounded variance, and round once at the end. So
+`0, 0.000002` gives `0.000001` at 10 places, and `0, 8000000000` gives
+`4000000000` even though its variance is too large for a Number. Weighted
+means and running and windowed totals also keep exact intermediates; only
+each value they give back must fit the Number range. The moving-window rules follow the
 [moving-window design](moving-window-aggregates.md); window results are new
 lists that obey the ordinary list limits.
 
@@ -59,7 +62,7 @@ lists that obey the ordinary list limits.
 
 | Function | Inputs | Result | What it does |
 | --- | --- | --- | --- |
-| math.percent_change | old, new | number | `(new - old) × 100 / old`, rounded like `/`. A start of 0 is a data error. With a negative start the sign follows the same formula. |
+| math.percent_change | old, new | number | `(new - old) × 100 / old` with exact intermediates and one final rounding like `/`, so `100000000000000000` to `200000000000000000` gives `100`. A start of 0 is a data error. With a negative start the sign follows the same formula: `-50` to `-25` gives `-50`. |
 
 ## What is left out on purpose
 

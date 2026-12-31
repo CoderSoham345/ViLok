@@ -133,6 +133,38 @@ show library stats.standard_deviation using two, 3"#;
 
 #[test]
 #[cfg(feature = "candidate-library")]
+fn exact_intermediates_regressions() {
+    let source = r#"set tiny to list of 0, 0.000002
+show library stats.standard_deviation using tiny, 10
+set wide_gap to list of 0, 8000000000
+show library stats.standard_deviation using wide_gap, 0
+show library stats.sample_standard_deviation using wide_gap, 2
+show library math.percent_change using 100000000000000000, 200000000000000000
+show library math.percent_change using -50, -25
+set values to list of 2, 4
+set heavy to list of 4000000000000000000, 4000000000000000000
+show library stats.weighted_mean using values, heavy
+set big to list of 5000000000000000000, 5000000000000000000, 4000000000000000000
+show library stats.moving_averages using big, 2
+try
+    set too_big to library stats.sliding_sums using big, 2
+otherwise
+    show "sum too large"
+end try
+set mixed to list of 5, -8, 3, -1.5
+show library stats.cumulative_sums using mixed
+show library stats.sliding_sums using mixed, 2
+show library stats.moving_averages using mixed, 3"#;
+    let result = run(source);
+    assert!(result.ok, "{}", result.message);
+    assert_eq!(
+        String::from_utf8(result.output).unwrap(),
+        "0.000001\n4000000000\n5656854249.49\n100\n-50\n3\n5000000000000000000, 4500000000000000000\nsum too large\n5, -3, 0, -1.5\n-3, -5, 1.5\n0, -2.1666666667\n"
+    );
+}
+
+#[test]
+#[cfg(feature = "candidate-library")]
 fn negative_weights_are_refused() {
     let result = run(
         "set v to list of 1, 2\nset w to list of 1, -1\ntry\n    set x to library stats.weighted_mean using v, w\notherwise\n    show \"negative\"\nend try",
