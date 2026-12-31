@@ -1,5 +1,8 @@
 //! Proposal only: portable, bounded layout over the existing typed window model.
-use crate::window_prototype::{Action, Id, Kind, MAX_CONTROLS, Spec, UnitConversion, Window};
+use crate::window_prototype::{Action, Id, Kind, MAX_CONTROLS, Spec, Window};
+
+const CALCULATOR_SOURCE: &str = include_str!("../examples/calculator-app.vilok");
+const UNIT_CONVERTER_SOURCE: &str = include_str!("../examples/unit-converter-app.vilok");
 
 pub const MAX_EXTENT: u16 = 8192;
 pub const DEFAULT_GAP: u16 = 12;
@@ -134,10 +137,12 @@ impl<'a> Scene<'a> {
 }
 
 // Hand-authored descriptors, not ViLok parser commands.
+// Calculations execute actual checked ViLok source via the reusable Action::RunVilok bridge.
 pub fn calculator() -> Scene<'static> {
     const A: Id = Id(1);
     const B: Id = Id(2);
     const OUT: Id = Id(5);
+    static INPUTS: [Id; 2] = [A, B];
     static SPECS: [Spec; 5] = [
         Spec {
             id: A,
@@ -152,18 +157,20 @@ pub fn calculator() -> Scene<'static> {
         Spec {
             id: Id(3),
             label: "Add",
-            kind: Kind::Button(Action::Add {
-                a: A,
-                b: B,
+            kind: Kind::Button(Action::RunVilok {
+                source: CALCULATOR_SOURCE,
+                mode: Some("1"),
+                inputs: &INPUTS,
                 output: OUT,
             }),
         },
         Spec {
             id: Id(4),
             label: "Subtract",
-            kind: Kind::Button(Action::Subtract {
-                a: A,
-                b: B,
+            kind: Kind::Button(Action::RunVilok {
+                source: CALCULATOR_SOURCE,
+                mode: Some("2"),
+                inputs: &INPUTS,
                 output: OUT,
             }),
         },
@@ -202,8 +209,8 @@ pub fn greeter() -> Scene<'static> {
     Scene::new(&SPECS, &[&[Id(1)], &[Id(2)], &[Id(3)]], 8).expect("valid built-in greeter")
 }
 
-/// Third descriptor: ViLok unit converter sharing the same layout and renderer
-/// unchanged with the calculator and greeter.
+/// Third descriptor: ViLok unit converter sharing the same layout, renderer,
+/// and reusable `Action::RunVilok` execution bridge unchanged with the calculator.
 pub fn unit_converter() -> Scene<'static> {
     const INPUT: Id = Id(1);
     const KM_TO_MI: Id = Id(2);
@@ -211,6 +218,7 @@ pub fn unit_converter() -> Scene<'static> {
     const C_TO_F: Id = Id(4);
     const F_TO_C: Id = Id(5);
     const OUT: Id = Id(6);
+    static INPUTS: [Id; 1] = [INPUT];
     static SPECS: [Spec; 6] = [
         Spec {
             id: INPUT,
@@ -220,37 +228,41 @@ pub fn unit_converter() -> Scene<'static> {
         Spec {
             id: KM_TO_MI,
             label: "km to mi",
-            kind: Kind::Button(Action::Convert {
-                input: INPUT,
+            kind: Kind::Button(Action::RunVilok {
+                source: UNIT_CONVERTER_SOURCE,
+                mode: Some("1"),
+                inputs: &INPUTS,
                 output: OUT,
-                conversion: UnitConversion::KmToMiles,
             }),
         },
         Spec {
             id: MI_TO_KM,
             label: "mi to km",
-            kind: Kind::Button(Action::Convert {
-                input: INPUT,
+            kind: Kind::Button(Action::RunVilok {
+                source: UNIT_CONVERTER_SOURCE,
+                mode: Some("2"),
+                inputs: &INPUTS,
                 output: OUT,
-                conversion: UnitConversion::MilesToKm,
             }),
         },
         Spec {
             id: C_TO_F,
             label: "C to F",
-            kind: Kind::Button(Action::Convert {
-                input: INPUT,
+            kind: Kind::Button(Action::RunVilok {
+                source: UNIT_CONVERTER_SOURCE,
+                mode: Some("3"),
+                inputs: &INPUTS,
                 output: OUT,
-                conversion: UnitConversion::CelsiusToFahrenheit,
             }),
         },
         Spec {
             id: F_TO_C,
             label: "F to C",
-            kind: Kind::Button(Action::Convert {
-                input: INPUT,
+            kind: Kind::Button(Action::RunVilok {
+                source: UNIT_CONVERTER_SOURCE,
+                mode: Some("4"),
+                inputs: &INPUTS,
                 output: OUT,
-                conversion: UnitConversion::FahrenheitToCelsius,
             }),
         },
         Spec {

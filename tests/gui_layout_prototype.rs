@@ -108,6 +108,62 @@ fn alternate_scene_uses_shared_state_and_its_own_spacing() {
 }
 
 #[test]
+fn calculator_gui_and_cli_parity_including_negatives_and_overflow() {
+    let calc_source = include_str!("../examples/calculator-app.vilok");
+    let calc_program = vilok::engine::check(calc_source).expect("calculator-app.vilok checks");
+    let cases = [
+        (1, Id(3), "0.1", "0.2", "0.3"),
+        (2, Id(4), "0.1", "0.2", "-0.1"),
+        (1, Id(3), "-1.5", "0.5", "-1"),
+        (2, Id(4), "-1.5", "-2.25", "0.75"),
+    ];
+    let mut scene = calculator();
+    for (op, button_id, a, b, expected) in cases {
+        let mut cli_in = std::io::Cursor::new(format!("{op}\n{a}\n{b}\n").into_bytes());
+        let mut cli_out = Vec::new();
+        calc_program
+            .run(&mut cli_in, &mut cli_out)
+            .expect("CLI calculator run succeeds");
+        let cli_rendered = String::from_utf8(cli_out)
+            .unwrap()
+            .split_whitespace()
+            .last()
+            .unwrap()
+            .to_owned();
+        assert_eq!(cli_rendered, expected);
+
+        scene.window.dispatch(Event::Edit(Id(1), a)).unwrap();
+        scene.window.dispatch(Event::Edit(Id(2), b)).unwrap();
+        scene.window.dispatch(Event::Activate(button_id)).unwrap();
+        let Value::Number(gui_num) = scene.window.value(Id(5)).unwrap() else {
+            panic!("calculator output should be numeric")
+        };
+        assert_eq!(gui_num.to_string(), cli_rendered);
+    }
+
+    // Overflow parity: CLI fails cleanly and GUI preserves previous output (0.75)
+    let mut cli_in = std::io::Cursor::new("1\n9223372036854775807\n1\n".as_bytes());
+    let mut cli_out = Vec::new();
+    assert!(calc_program.run(&mut cli_in, &mut cli_out).is_err());
+
+    scene
+        .window
+        .dispatch(Event::Edit(Id(1), "9223372036854775807"))
+        .unwrap();
+    scene.window.dispatch(Event::Edit(Id(2), "1")).unwrap();
+    assert_eq!(
+        scene.window.dispatch(Event::Activate(Id(3))),
+        Err(window_prototype::Error::Arithmetic)
+    );
+    assert_eq!(
+        scene.window.value(Id(5)),
+        Ok(&Value::Number(
+            vilok::decimal::Decimal::parse("0.75").unwrap()
+        ))
+    );
+}
+
+#[test]
 fn unit_converter_exact_conversions_and_error_recovery() {
     let mut scene = unit_converter();
     assert_eq!(scene.gap(), DEFAULT_GAP);

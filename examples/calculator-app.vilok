@@ -1,0 +1,19 @@
+note Approved-syntax ViLok calculator executed by both CLI and the #325 GUI bridge.
+note Input line 1: operation (1 = add, 2 = subtract).
+note Input line 2: first number.
+note Input line 3: second number.
+ask for a number as operation
+ask for a number as left
+ask for a number as right
+set answer to compute using operation, left, right
+show answer
+
+task compute using operation as number, left as number, right as number
+    if operation is 1
+        give back left + right
+    end if
+    if operation is 2
+        give back left - right
+    end if
+    give back 0
+end task

@@ -1,24 +1,15 @@
 //! Synthetic, single-window experiment. Not linked by the ViLok runtime.
 use std::io::Cursor;
-use vilok::{decimal::Decimal, engine};
-
-const UNIT_CONVERTER_SOURCE: &str = include_str!("../examples/unit-converter-app.vilok");
+use vilok::{budget::Budgets, decimal::Decimal, engine};
 
 pub const MAX_CONTROLS: usize = 32;
 pub const MAX_TEXT_BYTES: usize = 512;
+pub const MAX_BINDING_INPUTS: usize = 8;
 // One pass over controls, plus a fixed-size handler. Reset on each event.
 const EVENT_STEPS: usize = MAX_CONTROLS + 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Id(pub u8);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnitConversion {
-    KmToMiles,
-    MilesToKm,
-    CelsiusToFahrenheit,
-    FahrenheitToCelsius,
-}
 
 #[derive(Clone, Copy)]
 pub enum Action {
@@ -36,10 +27,15 @@ pub enum Action {
         b: Id,
         output: Id,
     },
-    Convert {
-        input: Id,
+    /// Bounded, reusable bridge: executes checked ViLok source under fixed host
+    /// budgets, feeding an optional constant mode line plus up to
+    /// `MAX_BINDING_INPUTS` typed control values on stdin and writing the final
+    /// stdout value into `output`.
+    RunVilok {
+        source: &'static str,
+        mode: Option<&'static str>,
+        inputs: &'static [Id],
         output: Id,
-        conversion: UnitConversion,
     },
 }
 
@@ -68,6 +64,7 @@ pub enum Error {
     WrongKind(Id),
     Disabled(Id),
     InvalidNumber(Id),
+    InvalidProgram,
     Arithmetic,
     TextTooLong,
     Budget,
@@ -185,9 +182,24 @@ impl Window {
                 check(b, |k| matches!(k, Kind::NumberBox))?;
                 check(output, |k| matches!(k, Kind::NumberOutput))
             }
-            Action::Convert { input, output, .. } => {
-                check(input, |k| matches!(k, Kind::NumberBox))?;
-                check(output, |k| matches!(k, Kind::NumberOutput))
+            Action::RunVilok {
+                source,
+                inputs,
+                output,
+                ..
+            } => {
+                if inputs.len() > MAX_BINDING_INPUTS {
+                    return Err(Error::InvalidProgram);
+                }
+                for &id in inputs {
+                    check(id, |k| matches!(k, Kind::NumberBox | Kind::TextBox))?;
+                }
+                check(output, |k| {
+                    matches!(k, Kind::NumberOutput | Kind::TextOutput)
+                })?;
+                engine::check_with_budgets(source, &Budgets::default())
+                    .map_err(|_| Error::InvalidProgram)?;
+                Ok(())
             }
         }
     }
@@ -326,30 +338,61 @@ impl Window {
                     Value::Number(result.map_err(|_| Error::Arithmetic)?),
                 )
             }
-            Action::Convert {
-                input,
+            Action::RunVilok {
+                source,
+                mode,
+                inputs,
                 output,
-                conversion,
             } => {
-                let x = number(input)?;
-                let direction = match conversion {
-                    UnitConversion::KmToMiles => 1,
-                    UnitConversion::MilesToKm => 2,
-                    UnitConversion::CelsiusToFahrenheit => 3,
-                    UnitConversion::FahrenheitToCelsius => 4,
-                };
-                let program =
-                    engine::check(UNIT_CONVERTER_SOURCE).map_err(|_| Error::Arithmetic)?;
-                let stdin = format!("{direction}\n{x}\n");
+                let budgets = Budgets::default();
+                let program = engine::check_with_budgets(source, &budgets)
+                    .map_err(|_| Error::InvalidProgram)?;
+                let mut stdin = String::new();
+                if let Some(m) = mode {
+                    stdin.push_str(m);
+                    stdin.push('\n');
+                }
+                for &id in inputs {
+                    match self.value(id)? {
+                        Value::NumberInput { parsed, .. } => {
+                            let x = parsed.ok_or(Error::InvalidNumber(id))?;
+                            stdin.push_str(&x.to_string());
+                            stdin.push('\n');
+                        }
+                        Value::Text(s) => {
+                            if s.contains(['\n', '\r']) {
+                                return Err(Error::TextTooLong);
+                            }
+                            stdin.push_str(s);
+                            stdin.push('\n');
+                        }
+                        _ => return Err(Error::WrongKind(id)),
+                    }
+                }
                 let mut reader = Cursor::new(stdin.into_bytes());
                 let mut stdout = Vec::new();
                 program
-                    .run(&mut reader, &mut stdout)
+                    .run_with_budgets(&mut reader, &mut stdout, &budgets)
                     .map_err(|_| Error::Arithmetic)?;
                 let text = String::from_utf8(stdout).map_err(|_| Error::Arithmetic)?;
-                let token = text.split_whitespace().last().ok_or(Error::Arithmetic)?;
-                let result = Decimal::parse(token).map_err(|_| Error::Arithmetic)?;
-                (output, Value::Number(result))
+                let out_kind = self.controls[self.index(output)?].kind;
+                let value = match out_kind {
+                    Kind::NumberOutput => {
+                        let token = text.split_whitespace().last().ok_or(Error::Arithmetic)?;
+                        let result = Decimal::parse(token).map_err(|_| Error::Arithmetic)?;
+                        Value::Number(result)
+                    }
+                    Kind::TextOutput => {
+                        let line = text.lines().last().unwrap_or("").trim();
+                        let stripped = line.rsplit(": ").next().unwrap_or(line).trim();
+                        if stripped.len() > MAX_TEXT_BYTES {
+                            return Err(Error::TextTooLong);
+                        }
+                        Value::Text(stripped.to_owned())
+                    }
+                    _ => return Err(Error::WrongKind(output)),
+                };
+                (output, value)
             }
         };
         let i = self.index(output)?;

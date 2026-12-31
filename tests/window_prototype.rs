@@ -5,8 +5,7 @@ mod window_prototype;
 
 use vilok::decimal::Decimal;
 use window_prototype::{
-    Action, Error, Event, Id, Kind, MAX_CONTROLS, MAX_TEXT_BYTES, Spec, UnitConversion, Value,
-    Window,
+    Action, Error, Event, Id, Kind, MAX_CONTROLS, MAX_TEXT_BYTES, Spec, Value, Window,
 };
 
 fn spec(id: u8, label: &'static str, kind: Kind) -> Spec {
@@ -207,91 +206,121 @@ fn empty_and_full_windows_have_bounded_focus_walks() {
 }
 
 #[test]
-fn convert_action_validates_kinds_and_computes_exact_decimals() {
-    let bad = [
-        spec(1, "Name", Kind::TextBox),
+fn run_vilok_bridge_validates_source_kinds_and_supports_numeric_and_text_apps() {
+    static ONE_INPUT: [Id; 1] = [Id(1)];
+    static TWO_INPUTS: [Id; 2] = [Id(1), Id(2)];
+    static TOO_MANY: [Id; 9] = [
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+    ];
+
+    // 1. Invalid ViLok syntax is rejected upfront when building the window
+    let bad_source = [
+        spec(1, "Value", Kind::NumberBox),
         spec(
             2,
-            "Convert",
-            Kind::Button(Action::Convert {
-                input: Id(1),
+            "Run",
+            Kind::Button(Action::RunVilok {
+                source: "this is not valid vilok syntax !!!",
+                mode: None,
+                inputs: &ONE_INPUT,
                 output: Id(3),
-                conversion: UnitConversion::KmToMiles,
             }),
         ),
         spec(3, "Out", Kind::NumberOutput),
     ];
-    assert_eq!(Window::new(&bad).err(), Some(Error::WrongKind(Id(1))));
+    assert_eq!(Window::new(&bad_source).err(), Some(Error::InvalidProgram));
 
-    let specs = [
+    // 2. Exceeding MAX_BINDING_INPUTS is rejected upfront
+    let too_many_inputs = [
         spec(1, "Value", Kind::NumberBox),
         spec(
             2,
-            "km to mi",
-            Kind::Button(Action::Convert {
-                input: Id(1),
-                output: Id(6),
-                conversion: UnitConversion::KmToMiles,
+            "Run",
+            Kind::Button(Action::RunVilok {
+                source: "show 1\n",
+                mode: None,
+                inputs: &TOO_MANY,
+                output: Id(3),
             }),
         ),
+        spec(3, "Out", Kind::NumberOutput),
+    ];
+    assert_eq!(
+        Window::new(&too_many_inputs).err(),
+        Some(Error::InvalidProgram)
+    );
+
+    // 3. Wrong output kind is rejected upfront
+    let bad_output = [
+        spec(1, "Value", Kind::NumberBox),
+        spec(
+            2,
+            "Run",
+            Kind::Button(Action::RunVilok {
+                source: "show 1\n",
+                mode: None,
+                inputs: &ONE_INPUT,
+                output: Id(1),
+            }),
+        ),
+    ];
+    assert_eq!(
+        Window::new(&bad_output).err(),
+        Some(Error::WrongKind(Id(1)))
+    );
+
+    // 4. Reusable numeric bridge runs calculator-app.vilok with two inputs
+    const CALC_SRC: &str = include_str!("../examples/calculator-app.vilok");
+    let calc_specs = [
+        spec(1, "First", Kind::NumberBox),
+        spec(2, "Second", Kind::NumberBox),
         spec(
             3,
-            "mi to km",
-            Kind::Button(Action::Convert {
-                input: Id(1),
-                output: Id(6),
-                conversion: UnitConversion::MilesToKm,
+            "Add",
+            Kind::Button(Action::RunVilok {
+                source: CALC_SRC,
+                mode: Some("1"),
+                inputs: &TWO_INPUTS,
+                output: Id(4),
             }),
         ),
-        spec(
-            4,
-            "C to F",
-            Kind::Button(Action::Convert {
-                input: Id(1),
-                output: Id(6),
-                conversion: UnitConversion::CelsiusToFahrenheit,
-            }),
-        ),
-        spec(
-            5,
-            "F to C",
-            Kind::Button(Action::Convert {
-                input: Id(1),
-                output: Id(6),
-                conversion: UnitConversion::FahrenheitToCelsius,
-            }),
-        ),
-        spec(6, "Converted", Kind::NumberOutput),
+        spec(4, "Result", Kind::NumberOutput),
     ];
-    let mut w = Window::new(&specs).unwrap();
-    w.dispatch(Event::Edit(Id(1), "12")).unwrap();
-    w.dispatch(Event::Activate(Id(2))).unwrap();
+    let mut calc = Window::new(&calc_specs).unwrap();
+    calc.dispatch(Event::Edit(Id(1), "0.1")).unwrap();
+    calc.dispatch(Event::Edit(Id(2), "0.2")).unwrap();
+    calc.dispatch(Event::Activate(Id(3))).unwrap();
     assert_eq!(
-        w.value(Id(6)),
-        Ok(&Value::Number(
-            vilok::decimal::Decimal::parse("7.46").unwrap()
-        ))
+        calc.value(Id(4)),
+        Ok(&Value::Number(Decimal::parse("0.3").unwrap()))
     );
-    w.dispatch(Event::Edit(Id(1), "1")).unwrap();
-    w.dispatch(Event::Activate(Id(3))).unwrap();
-    assert_eq!(
-        w.value(Id(6)),
-        Ok(&Value::Number(
-            vilok::decimal::Decimal::parse("1.61").unwrap()
-        ))
-    );
-    w.dispatch(Event::Edit(Id(1), "20")).unwrap();
-    w.dispatch(Event::Activate(Id(4))).unwrap();
-    assert_eq!(
-        w.value(Id(6)),
-        Ok(&Value::Number(vilok::decimal::Decimal::from(68i64)))
-    );
-    w.dispatch(Event::Edit(Id(1), "70")).unwrap();
-    w.dispatch(Event::Activate(Id(5))).unwrap();
-    assert_eq!(
-        w.value(Id(6)),
-        Ok(&Value::Number(
-            vilok::decimal::Decimal::parse("21.11").unwrap()
-        ))
-    );
+
+    // 5. Reusable text bridge runs an approved ViLok text program
+    const TEXT_SRC: &str = "ask for text as who\nshow \"Hi,\" with who\n";
+    let text_specs = [
+        spec(1, "Name", Kind::TextBox),
+        spec(
+            2,
+            "Greet",
+            Kind::Button(Action::RunVilok {
+                source: TEXT_SRC,
+                mode: None,
+                inputs: &ONE_INPUT,
+                output: Id(3),
+            }),
+        ),
+        spec(3, "Output", Kind::TextOutput),
+    ];
+    let mut text_win = Window::new(&text_specs).unwrap();
+    text_win.dispatch(Event::Edit(Id(1), "Lumen")).unwrap();
+    text_win.dispatch(Event::Activate(Id(2))).unwrap();
+    assert_eq!(text_win.value(Id(3)), Ok(&Value::Text("Hi, Lumen".into())));
 }
