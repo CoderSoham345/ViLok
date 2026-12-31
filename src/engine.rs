@@ -3003,7 +3003,39 @@ pub fn check(source: &str) -> Result<Program<'_>, String> {
 /// The length check runs before parsing, so an oversized source never runs.
 pub fn check_with_budgets<'a>(source: &'a str, budgets: &Budgets) -> Result<Program<'a>, String> {
     budget::validate_source_len(source.len(), budgets)?;
-    parser::check(source)
+    parser::check_project(source, &[])
+}
+
+/// Maximum additional task files accepted by the explicit host composition API.
+pub const MAX_PROJECT_TASK_FILES: usize = 64;
+
+/// Check one entry program together with task-only sources chosen by the host.
+///
+/// This is an in-memory composition API, not a file or import capability. No
+/// paths are read, no source selects other sources, and the existing task,
+/// kind and execution rules still apply once to the combined program. Error
+/// line numbers count the entry source followed by each task source in order.
+/// The same total source budget applies to all files, including BOMs.
+pub fn check_project_with_budgets<'a>(
+    source: &'a str,
+    task_sources: &[&'a str],
+    budgets: &Budgets,
+) -> Result<Program<'a>, String> {
+    if task_sources.len() > MAX_PROJECT_TASK_FILES {
+        return Err(format!(
+            "Choose at most {MAX_PROJECT_TASK_FILES} task files. No steps ran."
+        ));
+    }
+    let mut remaining = budgets.source_bytes;
+    for part in std::iter::once(source).chain(task_sources.iter().copied()) {
+        remaining = remaining.checked_sub(part.len()).ok_or_else(|| {
+            budget::SourceError::TooLarge {
+                limit: budgets.source_bytes,
+            }
+            .to_string()
+        })?;
+    }
+    parser::check_project(source, task_sources)
 }
 
 impl<'a> Program<'a> {
