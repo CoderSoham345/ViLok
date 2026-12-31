@@ -128,6 +128,109 @@ impl ByteSeq {
         Ok(self.bytes[index - 1])
     }
 
+    /// Encode the immutable bytes as lowercase hex, bounding the resulting text.
+    pub fn to_hex(&self, max_bytes: usize) -> Result<String, BytesError> {
+        let len = self
+            .bytes
+            .len()
+            .checked_mul(2)
+            .ok_or_else(|| BytesError::new("Hex text length exceeds limit"))?;
+        if len > max_bytes {
+            return Err(BytesError::new(format!(
+                "Hex text exceeds limit ({len} bytes > {max_bytes} bytes)"
+            )));
+        }
+        let mut out = String::new();
+        out.try_reserve_exact(len)
+            .map_err(|_| BytesError::new("Could not reserve hex text"))?;
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for &byte in &self.bytes {
+            out.push(char::from(HEX[usize::from(byte >> 4)]));
+            out.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+        Ok(out)
+    }
+
+    /// Decode only pairs of ASCII hex digits; bound the decoded bytes.
+    pub fn from_hex(text: &str, max_bytes: usize) -> Result<Self, BytesError> {
+        if !text.len().is_multiple_of(2) {
+            return Err(BytesError::new(
+                "Hex text must contain an even number of digits",
+            ));
+        }
+        let len = text.len() / 2;
+        if len > max_bytes {
+            return Err(BytesError::new(format!(
+                "Decoded bytes exceed limit ({len} bytes > {max_bytes} bytes)"
+            )));
+        }
+        fn nibble(byte: u8) -> Option<u8> {
+            match byte {
+                b'0'..=b'9' => Some(byte - b'0'),
+                b'a'..=b'f' => Some(byte - b'a' + 10),
+                b'A'..=b'F' => Some(byte - b'A' + 10),
+                _ => None,
+            }
+        }
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .map_err(|_| BytesError::new("Could not reserve decoded bytes"))?;
+        for (index, pair) in text.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+            let high = nibble(pair[0]).ok_or_else(|| {
+                BytesError::new(format!("Invalid hex digit at byte index {}", index * 2 + 1))
+            })?;
+            let low = nibble(pair[1]).ok_or_else(|| {
+                BytesError::new(format!("Invalid hex digit at byte index {}", index * 2 + 2))
+            })?;
+            bytes.push((high << 4) | low);
+        }
+        Ok(Self { bytes })
+    }
+
+    /// Join two byte sequences without modifying either input.
+    pub fn concat(&self, other: &Self, max_bytes: usize) -> Result<Self, BytesError> {
+        let len = self
+            .bytes
+            .len()
+            .checked_add(other.bytes.len())
+            .ok_or_else(|| BytesError::new("Concatenated byte length exceeds limit"))?;
+        if len > max_bytes {
+            return Err(BytesError::new(format!(
+                "Concatenated bytes exceed limit ({len} bytes > {max_bytes} bytes)"
+            )));
+        }
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .map_err(|_| BytesError::new("Could not reserve concatenated bytes"))?;
+        bytes.extend_from_slice(&self.bytes);
+        bytes.extend_from_slice(&other.bytes);
+        Ok(Self { bytes })
+    }
+
+    /// Slice a zero-based, half-open byte range (not a character range).
+    pub fn slice(&self, start: usize, end: usize, max_bytes: usize) -> Result<Self, BytesError> {
+        let selected = self.bytes.get(start..end).ok_or_else(|| {
+            BytesError::new(format!(
+                "Byte slice {start}..{end} is out of range for length {}",
+                self.bytes.len()
+            ))
+        })?;
+        if selected.len() > max_bytes {
+            return Err(BytesError::new(format!(
+                "Byte slice exceeds limit ({} bytes > {max_bytes} bytes)",
+                selected.len()
+            )));
+        }
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(selected.len())
+            .map_err(|_| BytesError::new("Could not reserve byte slice"))?;
+        bytes.extend_from_slice(selected);
+        Ok(Self { bytes })
+    }
+
     #[allow(dead_code)]
     pub fn as_slice(&self) -> &[u8] {
         &self.bytes
