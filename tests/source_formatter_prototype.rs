@@ -45,10 +45,10 @@ fn format_is_idempotent_with_lf_crlf_and_trailing_newline() {
 
 #[test]
 fn format_preserves_nested_branches_and_comments() {
-    let src = "# top comment\nwhen x > 0\n  # inner comment\n  show x\n";
+    let src = "note top comment\nwhen x > 0\n  note inner comment\n  show x\n";
     let out = source_formatter_prototype::format_source(src).unwrap();
-    assert!(out.contains("# top comment"));
-    assert!(out.contains("# inner comment"));
+    assert!(out.contains("note top comment"));
+    assert!(out.contains("note inner comment"));
     assert!(out.contains("when x > 0"));
     assert!(out.contains("show x"));
 }
