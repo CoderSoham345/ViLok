@@ -225,7 +225,9 @@ pub fn start() {
             if let Some(el) = optional("searchClose") {
                 focusables.push(el.unchecked_into());
             }
-            if let Ok(list) = document().query_selector_all("#searchResults a.search-item") {
+            if let Ok(list) = document().query_selector_all(
+                "#searchResults a.search-item, #searchResults button:not([disabled]):not([hidden])",
+            ) {
                 for idx in 0..list.length() {
                     if let Some(node) = list.item(idx) {
                         focusables.push(node.unchecked_into());
