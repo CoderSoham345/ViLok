@@ -5489,6 +5489,9 @@ pub(super) fn check_project<'a>(
             let body = parser
                 .block(&mut names, 0)
                 .map_err(|why| error(parser.line, why))?;
+            // Every result kind was known before this body was read, so no
+            // question can be waiting. One left here would never be answered.
+            debug_assert!(parser.awaited_results.is_empty());
             procedures.push(ProcedureDefinition {
                 name,
                 parameters,
@@ -5512,6 +5515,8 @@ pub(super) fn check_project<'a>(
     let mut program = parser
         .block(&mut names, 0)
         .map_err(|why| error(parser.line, why))?;
+    // The main steps are read last, so nothing can be waiting here either.
+    debug_assert!(parser.awaited_results.is_empty());
     program.tasks = tasks;
     program.procedures = procedures;
     Ok(program)
