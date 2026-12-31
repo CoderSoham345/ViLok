@@ -38,7 +38,7 @@ Numbers are the existing exact Decimal values, not binary floating point or unre
 
 ## Limits and accounting
 
-The prototype's bounded defaults are 512 rows, 32 columns, 64 KiB stored bytes (including names and canonical cell contents), and 1 KiB per cell. The shared run budget claims one element per column, one per row and one per cell; stored bytes count toward the shared collection byte limit and release on update/removal/drop. Preflight checks happen before model storage allocation. Rows are checked when they are written, and only checked code can write them, so inserting or updating does not read the other rows again. If a caller passes tighter limits than the retained rows are known to fit, the model scans them all, as before. Inserting costs one step per cell, one for the row and one per byte, plus two per retained row when the row lists are full and move to twice the room. That moment is modeled, so it is the same on every platform. Removing rows keeps the room, and imported lists start full. Updating costs the column names, the old bytes and the new bytes. Removing costs one step per row that shifts up, plus the columns. Work is charged before the table changes, and a long run can still reach the shared run budget. Resource or memory errors are never recoverable via `try`. No filesystem, network, shell, secret access or new dependencies.
+The prototype's bounded defaults are 512 rows, 32 columns, 64 KiB stored bytes (including names and canonical cell contents), and 1 KiB per cell. The shared run budget claims one element per column, one per row and one per cell; stored bytes count toward the shared collection byte limit and release on update/removal/drop. Preflight checks happen before model storage allocation. The underlying prototype revalidates existing rows on insertion/update, so the adapter charges a conservative bound covering retained cells and bytes, plus pending work before calling the model. This can terminate long work sequences before the per-table row cap, as expected for a host-selected run budget. Resource or memory errors are never recoverable via `try`. No filesystem, network, shell, secret access or new dependencies.
 
 ```sh
 cargo run --locked -- run docs/design/table-source.vilok
@@ -47,3 +47,15 @@ cargo test --locked --no-default-features --features candidate-tables --test tab
 ```
 
 The normal playground uses the same parser/checker and runtime through WebAssembly.
+
+## Candidate: charge only for changed rows
+
+The default-off feature `candidate-table-costs` changes how much work an insert or update does and charges. It adds no syntax and changes no result. A long run can do more before it reaches the shared run budget.
+
+Rows are checked when they are written, and only checked code can write them. With the feature, inserting or updating does not read the other rows again. If a caller passes tighter limits than the retained rows are known to fit, the model scans them all, as it does without the feature.
+
+- **Insert:** one step per cell, one for the row and one per byte. When the row lists are full they move to twice the room, which costs two more steps per retained row. That moment is modeled, so it is the same on every platform. Removing rows keeps the room, and imported lists start full.
+- **Update:** the column names, one step per column, the requested name, the old bytes, the new bytes and one for the cell.
+- **Remove and read:** unchanged.
+
+Work is charged before the table changes.

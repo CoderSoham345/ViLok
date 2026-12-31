@@ -270,6 +270,42 @@ impl Table {
         Ok(bytes)
     }
 
+    // The shared model also validates retained rows on each mutation. Charge a
+    // conservative upper bound before entering it, so repeated validation cannot
+    // bypass run work accounting. No user-selected host limits.
+    fn scan_work(&self) -> usize {
+        self.bytes.saturating_add(
+            self.model
+                .schema()
+                .len()
+                .saturating_mul(self.rows.len().saturating_add(1)),
+        )
+    }
+
+    fn add_work(&self, bytes: usize) -> usize {
+        let new = bytes.saturating_add(self.model.schema().len());
+        if model::TRUST_CHECKED_ROWS {
+            self.growth_work().saturating_add(new).saturating_add(1)
+        } else {
+            self.scan_work().saturating_add(new)
+        }
+    }
+
+    fn update_work(&self, column: &str, old: usize, bytes: usize) -> usize {
+        let new = bytes.saturating_add(column.len());
+        if model::TRUST_CHECKED_ROWS {
+            // Finding the column reads the schema's names. The old text is measured and
+            // dropped, the new text is checked and copied.
+            self.schema_claim_bytes()
+                .saturating_add(self.model.schema().len())
+                .saturating_add(old)
+                .saturating_add(new)
+                .saturating_add(1)
+        } else {
+            self.scan_work().saturating_add(new)
+        }
+    }
+
     // Adding a row checks and copies only that row. When the two row lists are full, they
     // also move to an allocation twice as large. The real moment depends on the platform,
     // so `room` models it: the charge is the same on every machine, and covers every move
@@ -300,13 +336,7 @@ impl Table {
             .checked_add(bytes)
             .filter(|&n| n <= self.limits.max_bytes)
             .ok_or_else(|| Fault::from("The table reached its stored byte limit."))?;
-        charge(
-            budget,
-            self.growth_work()
-                .saturating_add(bytes)
-                .saturating_add(values.len())
-                .saturating_add(1),
-        )?;
+        charge(budget, self.add_work(bytes))?;
         let claim = budget
             .claim_storage(values.len().saturating_add(1), bytes)
             .map_err(|e| e.to_string())?;
@@ -389,17 +419,7 @@ impl Table {
             .and_then(|n| n.checked_add(bytes))
             .filter(|&n| n <= self.limits.max_bytes)
             .ok_or_else(|| Fault::from("The table reached its stored byte limit."))?;
-        charge(
-            budget,
-            // Finding the column reads the schema's names. The old text is measured and
-            // dropped, the new text is checked and copied.
-            self.schema_claim_bytes()
-                .saturating_add(self.model.schema().len())
-                .saturating_add(column.len())
-                .saturating_add(old)
-                .saturating_add(bytes)
-                .saturating_add(1),
-        )?;
+        charge(budget, self.update_work(column, old, bytes))?;
         let value = cell(value)?;
         self.rows[row - 1]
             .0
@@ -510,6 +530,7 @@ mod tests {
         assert_eq!((budget.live_elements(), budget.live_text_bytes()), (3, 3));
     }
 
+    #[cfg(feature = "candidate-table-costs")]
     #[test]
     fn filling_a_table_costs_the_same_per_row_plus_list_growth() {
         // Schema 2. Each row: one cell, one byte, one row. Growth: twice 4 + 8 + ... + 256.
@@ -528,6 +549,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "candidate-table-costs")]
     #[test]
     fn update_cost_does_not_depend_on_the_number_of_rows() {
         // Names 1, columns 1, name asked for 1, old text 1, new text 3, one cell.
@@ -548,6 +570,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "candidate-table-costs")]
     #[test]
     fn removing_and_adding_at_a_growth_point_charges_the_move_once() {
         let budget = RunBudget::new();
@@ -567,6 +590,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "candidate-table-costs")]
     #[test]
     fn the_first_row_after_an_import_pays_for_the_move() {
         let budget = RunBudget::new();
@@ -596,6 +620,21 @@ mod tests {
         *state as usize
     }
 
+    #[cfg(not(feature = "candidate-table-costs"))]
+    #[test]
+    fn the_default_build_charges_for_checking_every_retained_row() {
+        let budget = RunBudget::new();
+        let mut table = Table::new(&[("x", Kind::Text)], &budget).unwrap();
+        for expected in [4, 6, 8, 10, 12, 14] {
+            let before = budget.steps();
+            table.add(vec![text("y")], &budget).unwrap();
+            assert_eq!(budget.steps() - before, expected);
+        }
+        let before = budget.steps();
+        table.update(number(1), "x", text("abc"), &budget).unwrap();
+        assert_eq!(budget.steps() - before, 7 + 7 + 3 + 1); // bytes, rows, new text, name
+    }
+
     #[test]
     fn random_changes_keep_steps_and_storage_in_agreement_with_the_rows() {
         for seed in 1..=40u32 {
@@ -621,6 +660,7 @@ mod tests {
                 let place = next_random(&mut state) % rows.len().max(1);
                 let capacity = table.rows.capacity();
                 let full = rows.len() == table.room;
+                let scan = table.bytes + 2 * (rows.len() + 1);
                 let (done, cost) = if choice < 3 || rows.is_empty() {
                     let move_cost = if full { 2 * rows.len() } else { 0 };
                     let done = table.add(vec![text(&word), text("z")], &budget).is_ok();
@@ -631,7 +671,12 @@ mod tests {
                         growth += move_cost;
                         rows.push([word.clone(), "z".into()]);
                     }
-                    (done, move_cost + word.len() + 1 + 2 + 1)
+                    let new = word.len() + 1 + 2;
+                    if model::TRUST_CHECKED_ROWS {
+                        (done, move_cost + new + 1)
+                    } else {
+                        (done, scan + new)
+                    }
                 } else if choice < 6 {
                     let old = rows[place][1].len();
                     let at = number(place as i64 + 1);
@@ -639,7 +684,12 @@ mod tests {
                     if done {
                         rows[place][1].clone_from(&word);
                     }
-                    (done, 3 + 2 + 2 + old + word.len() + 1)
+                    let new = word.len() + 2;
+                    if model::TRUST_CHECKED_ROWS {
+                        (done, 3 + 2 + old + new + 1)
+                    } else {
+                        (done, scan + new)
+                    }
                 } else {
                     let done = table.remove(number(place as i64 + 1), &budget).is_ok();
                     let cost = rows.len() - place - 1 + 2;

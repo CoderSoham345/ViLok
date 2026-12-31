@@ -10,6 +10,10 @@ pub const MAX_TABLE_CELL_BYTES: usize = 1_024;
 pub const MAX_NUMBER_BYTES: usize = 64;
 pub const MAX_TABLE_WORK: usize = 1_000_000;
 
+/// Opt-in: trust rows that were checked when they were written, instead of checking
+/// them all again before each change.
+pub const TRUST_CHECKED_ROWS: bool = cfg!(feature = "candidate-table-costs");
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnKind {
     Text,
@@ -274,12 +278,13 @@ impl Table {
 
     /// The size of the retained rows, without reading them when that is already known.
     ///
-    /// Every write goes through this type and is checked against its column, so kinds and
+    /// Without the candidate feature this is always the full scan. With it: every write goes through this type and is checked against its column, so kinds and
     /// number spelling cannot have changed. Only the limits can differ between calls. When
     /// the totals show that everything kept still fits them, there is nothing to look for.
     /// Otherwise the full scan runs, and reports exactly what it always did.
     fn retained_size(&self, budget: TableBudget, work: &mut usize) -> Result<usize, String> {
-        if self.schema.len() <= budget.max_columns
+        if TRUST_CHECKED_ROWS
+            && self.schema.len() <= budget.max_columns
             && self.rows.len() <= budget.max_rows
             && self.widest_cell <= budget.max_cell_bytes
             && self.byte_size <= budget.max_bytes
@@ -868,9 +873,11 @@ mod tests {
                 refused += usize::from(answer.is_err());
             }
         }
-        assert!(skipped > 100 && refused > 100); // both paths were taken
+        assert!(refused > 100);
+        assert_eq!(skipped > 100, TRUST_CHECKED_ROWS); // the default always scans
     }
 
+    #[cfg(feature = "candidate-table-costs")]
     #[test]
     fn work_is_spent_on_new_rows_and_not_on_checked_ones() {
         let mut table = text_table(&["coffee"; 100]);
