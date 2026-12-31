@@ -153,7 +153,7 @@ again once its last expense and its budget are gone.
 
 These limits keep a full tracker well inside one run, but not an endless session:
 the run still ends at 1,000,000 list steps, and nothing typed is kept. A full
-tracker printed 8 reports with the longest accented text and 48 with ordinary
+tracker printed 10 reports with the longest accented text and 49 with ordinary
 short words before that happened.
 
 Language features: a typed table with row updates and removal, typed number

@@ -265,16 +265,17 @@ impl Table {
         Ok(bytes)
     }
 
-    // The shared model also validates retained rows on each mutation. Charge a
-    // conservative upper bound before entering it, so repeated validation cannot
-    // bypass run work accounting. No user-selected host limits.
-    fn scan_work(&self) -> usize {
-        self.bytes.saturating_add(
-            self.model
-                .schema()
-                .len()
-                .saturating_mul(self.rows.len().saturating_add(1)),
-        )
+    // Adding a row checks and copies only that row. Now and then the two row lists also
+    // move to a larger allocation. When that happens depends on the platform, so it is
+    // charged at each power of two: the same total on every machine, and never less than
+    // the moves of lists that at least double.
+    fn growth_work(&self) -> usize {
+        let rows = self.rows.len();
+        if rows >= 4 && rows.is_power_of_two() {
+            rows.saturating_mul(2)
+        } else {
+            0
+        }
     }
 
     pub fn add(&mut self, values: Vec<Value>, budget: &RunBudget) -> Result<(), Fault> {
@@ -297,9 +298,10 @@ impl Table {
             .ok_or_else(|| Fault::from("The table reached its stored byte limit."))?;
         charge(
             budget,
-            self.scan_work()
+            self.growth_work()
                 .saturating_add(bytes)
-                .saturating_add(values.len()),
+                .saturating_add(values.len())
+                .saturating_add(1),
         )?;
         let claim = budget
             .claim_storage(values.len().saturating_add(1), bytes)
@@ -382,9 +384,14 @@ impl Table {
             .ok_or_else(|| Fault::from("The table reached its stored byte limit."))?;
         charge(
             budget,
-            self.scan_work()
+            // Finding the column reads the schema's names. The old text is measured and
+            // dropped, the new text is checked and copied.
+            self.schema_claim_bytes()
+                .saturating_add(self.model.schema().len())
+                .saturating_add(column.len())
+                .saturating_add(old)
                 .saturating_add(bytes)
-                .saturating_add(column.len()),
+                .saturating_add(1),
         )?;
         let value = cell(value)?;
         self.rows[row - 1]
@@ -494,6 +501,44 @@ mod tests {
         );
         assert_eq!(table.get(number(1), "x", &budget).unwrap(), text("xy"));
         assert_eq!((budget.live_elements(), budget.live_text_bytes()), (3, 3));
+    }
+
+    #[test]
+    fn filling_a_table_costs_the_same_per_row_plus_list_growth() {
+        // Schema 2. Each row: one cell, one byte, one row. Growth: twice 4 + 8 + ... + 256.
+        let exact = 2 + 512 * 3 + 2 * 508;
+        for (max_iterations, fits) in [(exact, true), (exact - 1, false)] {
+            let budget = RunBudget::with_limits(RunLimits {
+                max_iterations,
+                ..Default::default()
+            });
+            let mut table = Table::new(&[("x", Kind::Text)], &budget).unwrap();
+            for _ in 0..511 {
+                table.add(vec![text("y")], &budget).unwrap();
+            }
+            assert_eq!(table.add(vec![text("y")], &budget).is_ok(), fits);
+            assert_eq!(table.row_count(), if fits { 512 } else { 511 });
+        }
+    }
+
+    #[test]
+    fn update_cost_does_not_depend_on_the_number_of_rows() {
+        // Names 1, columns 1, name asked for 1, old text 1, new text 3, one cell.
+        for rows in [1, 300] {
+            let filled = 2 + rows * 3 + if rows == 300 { 2 * 508 } else { 0 };
+            for (extra, fits) in [(8, true), (7, false)] {
+                let budget = RunBudget::with_limits(RunLimits {
+                    max_iterations: filled + extra,
+                    ..Default::default()
+                });
+                let mut table = Table::new(&[("x", Kind::Text)], &budget).unwrap();
+                for _ in 0..rows {
+                    table.add(vec![text("y")], &budget).unwrap();
+                }
+                let done = table.update(number(1), "x", text("abc"), &budget);
+                assert_eq!(done.is_ok(), fits);
+            }
+        }
     }
 
     #[test]
