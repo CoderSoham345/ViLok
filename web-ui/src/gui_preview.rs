@@ -70,7 +70,10 @@ pub fn start() {
         Some("converter") => {
             dom::text("demo-name", "Unit converter");
             dom::document().set_title("Unit converter · ViLok GUI preview");
-            dom::text("demo-intro", "Enter a value, then choose a unit conversion.");
+            dom::text(
+                "demo-intro",
+                "Enter a value, then choose a unit conversion.",
+            );
             mount(unit_converter(), dom::get("gui-proof"));
         }
         _ => {
