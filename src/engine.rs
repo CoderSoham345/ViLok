@@ -4,6 +4,8 @@ mod library;
 mod library_csv;
 mod library_json;
 mod library_math;
+#[cfg(feature = "candidate-numerical-helpers")]
+mod library_numerics;
 mod library_stats;
 mod library_text;
 mod library_text_extra;

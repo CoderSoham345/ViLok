@@ -34,3 +34,6 @@ candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "
 # wording (stats.sum, math.square_root, text.split and so on) until Sajid
 # decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]
+
+# Opt-in exact scientific and engineering helpers; candidate names stay off by default.
+candidate-numerical-helpers = ["candidate-library"]
