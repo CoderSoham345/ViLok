@@ -204,3 +204,206 @@ fn empty_and_full_windows_have_bounded_focus_walks() {
     specs.push(spec(200, "Extra", Kind::TextBox));
     assert!(matches!(Window::new(&specs), Err(Error::TooManyControls)));
 }
+
+#[test]
+fn run_vilok_bridge_validates_source_kinds_and_supports_numeric_and_text_apps() {
+    static ONE_INPUT: [Id; 1] = [Id(1)];
+    static TWO_INPUTS: [Id; 2] = [Id(1), Id(2)];
+    static TOO_MANY: [Id; 9] = [
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+        Id(1),
+    ];
+
+    // 1. Invalid ViLok syntax is rejected upfront when building the window
+    let bad_source = [
+        spec(1, "Value", Kind::NumberBox),
+        spec(
+            2,
+            "Run",
+            Kind::Button(Action::RunVilok {
+                source: "this is not valid vilok syntax !!!",
+                mode: None,
+                inputs: &ONE_INPUT,
+                output: Id(3),
+            }),
+        ),
+        spec(3, "Out", Kind::NumberOutput),
+    ];
+    assert_eq!(Window::new(&bad_source).err(), Some(Error::InvalidProgram));
+
+    // 2. Exceeding MAX_BINDING_INPUTS is rejected upfront
+    let too_many_inputs = [
+        spec(1, "Value", Kind::NumberBox),
+        spec(
+            2,
+            "Run",
+            Kind::Button(Action::RunVilok {
+                source: "show 1\n",
+                mode: None,
+                inputs: &TOO_MANY,
+                output: Id(3),
+            }),
+        ),
+        spec(3, "Out", Kind::NumberOutput),
+    ];
+    assert_eq!(
+        Window::new(&too_many_inputs).err(),
+        Some(Error::InvalidProgram)
+    );
+
+    // 3. Wrong output kind is rejected upfront
+    let bad_output = [
+        spec(1, "Value", Kind::NumberBox),
+        spec(
+            2,
+            "Run",
+            Kind::Button(Action::RunVilok {
+                source: "show 1\n",
+                mode: None,
+                inputs: &ONE_INPUT,
+                output: Id(1),
+            }),
+        ),
+    ];
+    assert_eq!(
+        Window::new(&bad_output).err(),
+        Some(Error::WrongKind(Id(1)))
+    );
+
+    // 4. Reusable numeric bridge runs calculator-app.vilok with two inputs
+    const CALC_SRC: &str = include_str!("../examples/calculator-app.vilok");
+    let calc_specs = [
+        spec(1, "First", Kind::NumberBox),
+        spec(2, "Second", Kind::NumberBox),
+        spec(
+            3,
+            "Add",
+            Kind::Button(Action::RunVilok {
+                source: CALC_SRC,
+                mode: Some("1"),
+                inputs: &TWO_INPUTS,
+                output: Id(4),
+            }),
+        ),
+        spec(4, "Result", Kind::NumberOutput),
+    ];
+    let mut calc = Window::new(&calc_specs).unwrap();
+    calc.dispatch(Event::Edit(Id(1), "0.1")).unwrap();
+    calc.dispatch(Event::Edit(Id(2), "0.2")).unwrap();
+    calc.dispatch(Event::Activate(Id(3))).unwrap();
+    assert_eq!(
+        calc.value(Id(4)),
+        Ok(&Value::Number(Decimal::parse("0.3").unwrap()))
+    );
+
+    // 5. Reusable text bridge preserves colons, leading/trailing whitespace, and empty text verbatim
+    const ECHO_TEXT_SRC: &str = "ask for text as entry\nshow \"---VILOK-RESULT---\"\nshow entry\n";
+    let text_specs = [
+        spec(1, "Note", Kind::TextBox),
+        spec(
+            2,
+            "Save",
+            Kind::Button(Action::RunVilok {
+                source: ECHO_TEXT_SRC,
+                mode: None,
+                inputs: &ONE_INPUT,
+                output: Id(3),
+            }),
+        ),
+        spec(3, "Output", Kind::TextOutput),
+    ];
+    let mut text_win = Window::new(&text_specs).unwrap();
+    for sample in [
+        "Meeting: 10:30",
+        "  Meeting: 10:30  ",
+        "   leading and trailing   ",
+        "",
+        "prefix: middle: suffix",
+        "---VILOK-RESULT---",
+        "before ---VILOK-RESULT--- after",
+    ] {
+        text_win.dispatch(Event::Edit(Id(1), sample)).unwrap();
+        text_win.dispatch(Event::Activate(Id(2))).unwrap();
+        assert_eq!(
+            text_win.value(Id(3)),
+            Ok(&Value::Text(sample.to_owned())),
+            "exact text must survive unchanged for {sample:?}"
+        );
+    }
+
+    // 6. Numeric output validates the entire payload after the result boundary
+    //    (never accepting arbitrary trailing numeric tokens) and preserves prior output on error
+    const GOOD_NUM_SRC: &str = "show \"---VILOK-RESULT---\"\nshow 42\n";
+    const BAD_TOKEN_SRC: &str = "show \"---VILOK-RESULT---\"\nshow \"approx 99\"\n";
+    const MISSING_BOUNDARY_SRC: &str = "show 99\n";
+    const MULTILINE_NUM_SRC: &str = "show \"---VILOK-RESULT---\"\nshow 1\nshow 2\n";
+    static NO_INPUTS: [Id; 0] = [];
+    let strict_specs = [
+        spec(
+            1,
+            "Good",
+            Kind::Button(Action::RunVilok {
+                source: GOOD_NUM_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(
+            2,
+            "Bad token",
+            Kind::Button(Action::RunVilok {
+                source: BAD_TOKEN_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(
+            3,
+            "No boundary",
+            Kind::Button(Action::RunVilok {
+                source: MISSING_BOUNDARY_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(
+            4,
+            "Multiline",
+            Kind::Button(Action::RunVilok {
+                source: MULTILINE_NUM_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(5, "Result", Kind::NumberOutput),
+    ];
+    let mut strict_win = Window::new(&strict_specs).unwrap();
+    strict_win.dispatch(Event::Activate(Id(1))).unwrap();
+    assert_eq!(
+        strict_win.value(Id(5)),
+        Ok(&Value::Number(Decimal::from(42i64)))
+    );
+    for bad_btn in [Id(2), Id(3), Id(4)] {
+        assert_eq!(
+            strict_win.dispatch(Event::Activate(bad_btn)),
+            Err(Error::Arithmetic),
+            "invalid numeric output must fail for {bad_btn:?}"
+        );
+        assert_eq!(
+            strict_win.value(Id(5)),
+            Ok(&Value::Number(Decimal::from(42i64))),
+            "prior numeric output must be preserved after {bad_btn:?}"
+        );
+    }
+}

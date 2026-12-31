@@ -1,7 +1,7 @@
 //! Interactive host only for the explicit GUI proof build (not language syntax).
 use crate::{
     dom,
-    gui_layout_prototype::{MAX_EXTENT, Scene, calculator, greeter},
+    gui_layout_prototype::{MAX_EXTENT, Scene, calculator, greeter, unit_converter},
     window_prototype::{Error, Event, Id, Kind, Value},
 };
 use std::{cell::RefCell, rc::Rc};
@@ -60,13 +60,25 @@ fn update(scene: &Scene<'_>) {
     }
 }
 pub fn start() {
-    if dom::params().get("example").as_deref() == Some("greeting") {
-        dom::text("demo-name", "Greeter");
-        dom::document().set_title("Greeter · ViLok GUI preview");
-        dom::text("demo-intro", "Enter your name, then choose Say hello.");
-        mount(greeter(), dom::get("gui-proof"));
-    } else {
-        mount(calculator(), dom::get("gui-proof"));
+    match dom::params().get("example").as_deref() {
+        Some("greeting") => {
+            dom::text("demo-name", "Greeter");
+            dom::document().set_title("Greeter · ViLok GUI preview");
+            dom::text("demo-intro", "Enter your name, then choose Say hello.");
+            mount(greeter(), dom::get("gui-proof"));
+        }
+        Some("converter") => {
+            dom::text("demo-name", "Unit converter");
+            dom::document().set_title("Unit converter · ViLok GUI preview");
+            dom::text(
+                "demo-intro",
+                "Enter a value, then choose a unit conversion.",
+            );
+            mount(unit_converter(), dom::get("gui-proof"));
+        }
+        _ => {
+            mount(calculator(), dom::get("gui-proof"));
+        }
     }
 }
 fn mount(scene: Scene<'static>, root: HtmlElement) {
