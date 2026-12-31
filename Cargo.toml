@@ -34,3 +34,15 @@ candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "
 # wording (stats.sum, math.square_root, text.split and so on) until Sajid
 # decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]
+
+# Candidate bounded pattern matching (classes, find, count, extract, replace).
+# Default-off until approved by the maintainer.
+candidate-pattern-matching = ["candidate-library"]
+
+# Candidate pure offline URI and query-text utilities.
+# Default-off until approved by the maintainer.
+candidate-uri-utils = ["candidate-library"]
+
+# Candidate bounded in-memory XML-like structured markup parser.
+# Default-off until approved by the maintainer.
+candidate-markup-data = ["candidate-library"]

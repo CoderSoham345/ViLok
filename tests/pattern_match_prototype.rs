@@ -134,3 +134,123 @@ fn enforces_uncatchable_host_selected_limits() {
     assert_eq!(es.kind, MatchErrorKind::StepLimitExceeded);
     assert!(es.is_uncatchable());
 }
+
+#[test]
+fn extended_classes_find_count_extract_replace_and_bounds() {
+    use pattern_match_prototype::{
+        ExtendedMatchErrorKind, ExtendedMatchLimits, count_pattern_matches,
+        extract_pattern_matches, find_first_match, matches_extended_pattern,
+        replace_pattern_matches,
+    };
+    let limits = ExtendedMatchLimits::default();
+    assert!(matches_extended_pattern("ERR-404", "ERR-[0-9][0-9][0-9]", limits).unwrap());
+    assert!(!matches_extended_pattern("ERR-40a", "ERR-[0-9][0-9][0-9]", limits).unwrap());
+    assert!(matches_extended_pattern("x", "[^0-9]", limits).unwrap());
+    assert!(!matches_extended_pattern("5", "[^0-9]", limits).unwrap());
+    assert!(matches_extended_pattern("a[b]c", r"a\[b\]c", limits).unwrap());
+
+    // One-based Unicode scalar position convention.
+    assert_eq!(
+        find_first_match("café 42", "[0-9][0-9]", limits).unwrap(),
+        6
+    );
+    assert_eq!(find_first_match("café", "[0-9]", limits).unwrap(), 0);
+    assert_eq!(find_first_match("abc", "", limits).unwrap(), 1);
+
+    // Non-overlapping leftmost counts and extraction.
+    assert_eq!(
+        count_pattern_matches("a1 b22 c3", "[0-9]", limits).unwrap(),
+        4
+    );
+    assert_eq!(
+        extract_pattern_matches("a1 b22 c3", "[a-z][0-9]", limits).unwrap(),
+        vec!["a1".to_owned(), "b2".to_owned(), "c3".to_owned()]
+    );
+    assert_eq!(
+        replace_pattern_matches("id=12, code=34", "[0-9][0-9]", "XX", limits).unwrap(),
+        "id=XX, code=XX"
+    );
+
+    // Empty match advances by 1 scalar without looping.
+    assert_eq!(count_pattern_matches("ab", "", limits).unwrap(), 3);
+
+    // Invalid class diagnostics.
+    assert_eq!(
+        matches_extended_pattern("a", "[abc", limits)
+            .unwrap_err()
+            .kind,
+        ExtendedMatchErrorKind::UnclosedClass
+    );
+    assert_eq!(
+        matches_extended_pattern("a", "[]", limits)
+            .unwrap_err()
+            .kind,
+        ExtendedMatchErrorKind::EmptyClass
+    );
+    assert_eq!(
+        matches_extended_pattern("a", "[z-a]", limits)
+            .unwrap_err()
+            .kind,
+        ExtendedMatchErrorKind::InvalidClassRange
+    );
+    assert_eq!(
+        matches_extended_pattern("a", "[[a]]", limits)
+            .unwrap_err()
+            .kind,
+        ExtendedMatchErrorKind::NestedClass
+    );
+
+    // Bounded class size and output growth are uncatchable.
+    let tight = ExtendedMatchLimits {
+        max_class_items: 2,
+        max_output_bytes: 4,
+        ..limits
+    };
+    assert!(
+        matches_extended_pattern("a", "[abc]", tight)
+            .unwrap_err()
+            .is_uncatchable()
+    );
+    assert!(
+        replace_pattern_matches("11", "[0-9]", "XXXX", tight)
+            .unwrap_err()
+            .is_uncatchable()
+    );
+}
+
+#[test]
+fn extended_meter_records_search_and_refused_output_work() {
+    use pattern_match_prototype::{
+        ExtendedMatchLimits, count_pattern_matches_metered, extract_pattern_matches_metered,
+        find_all_matches, find_first_match_metered, replace_pattern_matches_metered,
+    };
+    let limits = ExtendedMatchLimits::default();
+    assert_eq!(find_all_matches("a9 b8", "[0-9]", limits).unwrap().len(), 2);
+    let data = "a".repeat(50);
+    let mut steps = 0;
+    assert_eq!(
+        find_first_match_metered(&data, "*z", limits, &mut steps).unwrap(),
+        0
+    );
+    assert!(steps > data.len());
+    let mut used = 0;
+    assert_eq!(
+        count_pattern_matches_metered(&data, "*z", limits, &mut used).unwrap(),
+        0
+    );
+    assert!(used > data.len());
+    let mut used = 0;
+    let found = extract_pattern_matches_metered(&data, "*z", limits, &mut used).unwrap();
+    assert!(found.is_empty() && used > data.len());
+    let mut used = 0;
+    let tight = ExtendedMatchLimits {
+        max_output_bytes: 2,
+        ..limits
+    };
+    assert!(
+        replace_pattern_matches_metered("aa", "a", "long", tight, &mut used)
+            .unwrap_err()
+            .is_uncatchable()
+    );
+    assert!(used > 0);
+}
