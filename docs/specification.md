@@ -300,8 +300,13 @@ procedure_call = "do" name [ "using" expression { "," expression } ] ;
 A repeat-while condition is evaluated before every round and must be a yes/no
 value or full comparison. The existing one-million-step limit terminates a
 non-progressing loop. Task calls may compose acyclic tasks; direct and indirect
-cycles are rejected at check time. Procedures end without `give back` and run
-through `do`; they have private frames and cannot change caller names.
+cycles are rejected at check time. Procedures contain no `give back` anywhere
+and run through `do`; they have private frames and cannot change caller names.
+A returning task uses `give back` on every structurally possible normal
+completion path, including branches of a complete `if` or `try`. All return
+kinds must agree. A return in a possibly-empty loop needs a fallback, and the
+checker does not assume that a candidate `fail with` terminates a path. See
+[composed tasks](design/control-composition.md).
 
 ## Approved ranges and provisional collection checks
 

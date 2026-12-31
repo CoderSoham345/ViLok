@@ -405,8 +405,6 @@ struct TaskDefinition<'a> {
     parameters: Vec<TaskParameter<'a>>,
     return_kind: Kind,
     body: Program<'a>,
-    return_value: Expression<'a>,
-    return_line: usize,
 }
 
 struct ProcedureDefinition<'a> {
@@ -1916,20 +1914,9 @@ impl<'a> Run<'a, '_> {
             if let BlockFlow::Return(value) = flow {
                 return Ok(value);
             }
-            self.count(task.return_line)?;
-            let completed = self.completed;
-            let value = task
-                .return_value
-                .evaluate(&self.values, self.value_limit, &self.list_budget)
-                .map_err(|fault| Fault {
-                    why: format!(
-                        "Line {}: {} Steps completed: {completed}.",
-                        task.return_line, fault.why
-                    ),
-                    skippable: fault.skippable,
-                })?;
-            self.completed += 1;
-            Ok(value)
+            Err(Fault::from(
+                "A checked returning task finished without giving back a value.",
+            ))
         });
         self.task_depth -= 1;
         self.task_frame = caller_task_frame;
@@ -2450,20 +2437,9 @@ impl<'a> Run<'a, '_> {
                     if let BlockFlow::Return(value) = flow {
                         return Ok(value);
                     }
-                    self.count(task.return_line)?;
-                    let completed = self.completed;
-                    let value = task
-                        .return_value
-                        .evaluate(&self.values, self.value_limit, &self.list_budget)
-                        .map_err(|fault| Fault {
-                            why: format!(
-                                "Line {}: {} Steps completed: {completed}.",
-                                task.return_line, fault.why
-                            ),
-                            skippable: fault.skippable,
-                        })?;
-                    self.completed += 1;
-                    Ok(value)
+                    Err(Fault::from(
+                        "A checked returning task finished without giving back a value.",
+                    ))
                 });
                 self.task_depth -= 1;
                 self.task_frame = caller_task_frame;
