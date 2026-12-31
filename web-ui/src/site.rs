@@ -63,12 +63,10 @@ fn render_search_status(
         let btn = element("button", "search-item-meta", label);
         attr(&btn, "type", "button");
         event(&btn, "click", move |_| {
-            if clear_query {
-                if let Some(el) = optional("searchInput") {
-                    let inp: HtmlInputElement = el.unchecked_into();
-                    inp.set_value("");
-                    let _ = inp.focus();
-                }
+            if clear_query && let Some(el) = optional("searchInput") {
+                let inp: HtmlInputElement = el.unchecked_into();
+                inp.set_value("");
+                let _ = inp.focus();
             }
             search();
         });
