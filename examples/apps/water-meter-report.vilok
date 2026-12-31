@@ -1,0 +1,89 @@
+note Seven-day water meter report. Readings are cumulative litres.
+note This is an offline planning aid: no file access, no leak diagnosis.
+show "WATER METER REPORT"
+show "Daily target in litres (1 to 1000000):"
+ask for a number as target
+repeat while target is less than 1 or target is more than 1000000
+    show "Enter a target between 1 and 1000000."
+    ask for a number as target
+end repeat
+show "Initial cumulative meter reading (litres):"
+ask for a number as initial
+repeat while initial is less than 0 or initial is more than 1000000000000
+    show "Enter a nonnegative reading no greater than 1000000000000."
+    ask for a number as initial
+end repeat
+
+set previous to initial
+set daily to list of 0
+set readings to table
+    column day as number
+    column used as number
+    column over_target as number
+end table
+set high_days to 0
+set highest_day to 1
+set highest_usage to 0
+set total to 0
+repeat each day from 1 to 7
+    show "Closing meter reading for day" with day
+    ask for a number as reading
+    repeat while reading is less than previous or reading is more than 1000000000000
+        show "Reading cannot decrease or exceed 1000000000000. Re-enter."
+        ask for a number as reading
+    end repeat
+    set usage to reading - previous
+    set previous to reading
+    set total to total + usage
+    if day is 1
+        replace item 1 of daily with usage
+    otherwise
+        add usage to daily
+    end if
+    if usage is more than highest_usage
+        set highest_day to day
+        set highest_usage to usage
+    end if
+    set excess to excess_for using usage, target
+    if excess is more than 0
+        set high_days to high_days + 1
+    end if
+    add row day, usage, excess to readings
+end repeat
+
+show "DAY-BY-DAY REPORT"
+set day_count to rows of readings
+repeat each index from 1 to day_count
+    set report_day to cell day of row index of readings
+    set report_used to cell used of row index of readings
+    set report_excess to cell over_target of row index of readings
+    show "Day" with report_day with "used:" with report_used with "L; above target:" with report_excess with "L"
+end repeat
+set daily_average to average of daily
+set midpoint to median of daily
+set weekly_target to target * 7
+set difference to weekly_target - total
+show "Total litres:" with total
+set rounded_average to round daily_average to 2 places
+show "Average litres per day:" with rounded_average
+show "Median daily litres:" with midpoint
+show "Peak day:" with highest_day with "used:" with highest_usage with "L"
+show "Days above target:" with high_days
+if difference is less than 0
+    show "Weekly target exceeded by:" with (0 - difference) with "L"
+otherwise
+    show "Remaining weekly allowance:" with difference with "L"
+end if
+if high_days is more than 0
+    show "Review the above-target days for avoidable consumption."
+otherwise
+    show "Every day met the chosen target."
+end if
+
+task excess_for using amount as number, limit as number
+    set excess_value to 0
+    if amount is more than limit
+        set excess_value to amount - limit
+    end if
+    give back excess_value
+end task
