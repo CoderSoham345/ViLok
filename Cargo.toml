@@ -36,3 +36,15 @@ candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "
 candidate-library-extended = ["candidate-library"]
 # Exact matrix and vector library calls remain opt-in until separately approved.
 candidate-matrix-library = ["candidate-library", "candidate-fixed-collections"]
+
+# Candidate bounded pattern matching (classes, find, count, extract, replace).
+# Default-off until approved by the maintainer.
+candidate-pattern-matching = ["candidate-library"]
+
+# Candidate pure offline URI and query-text utilities.
+# Default-off until approved by the maintainer.
+candidate-uri-utils = ["candidate-library"]
+
+# Candidate bounded in-memory XML-like structured markup parser.
+# Default-off until approved by the maintainer.
+candidate-markup-data = ["candidate-library"]

@@ -1,0 +1,6 @@
+show "before"
+set jobs to an empty priority queue of text
+enqueue "first" into jobs with priority 2
+enqueue "second" into jobs with priority 2
+set next to dequeue from jobs
+show next

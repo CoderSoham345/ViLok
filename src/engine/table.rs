@@ -30,6 +30,15 @@ fn column_kind(kind: Kind) -> Result<model::ColumnKind, Fault> {
     }
 }
 
+pub(super) fn wrong_cell_kind(column: &str, expected: Kind, actual: Kind) -> String {
+    format!(
+        "Column '{}' expects {}, got {}.",
+        parser::table_diagnostic_name(column),
+        parser::kind_name_with_article(expected),
+        parser::kind_name_with_article(actual)
+    )
+}
+
 fn cell_bytes(cell: &model::Cell) -> usize {
     match cell {
         model::Cell::Text(text) | model::Cell::Number(text) => text.len(),
@@ -222,7 +231,7 @@ impl Table {
                         self.rows.len()
                     )
                 };
-                Fault::skippable(msg)
+                Fault::skippable(format!("{msg} Use a positive whole-number row position."))
             })
     }
 
@@ -231,12 +240,23 @@ impl Table {
             .schema()
             .iter()
             .position(|c| c.name == name)
-            .ok_or_else(|| Fault::from(format!("Unknown table column '{name}'.")))
+            .ok_or_else(|| {
+                Fault::from(format!(
+                    "Unknown table column '{}'.",
+                    parser::table_diagnostic_name(name)
+                ))
+            })
     }
 
     fn validate_cell(&self, value: &Value, index: usize) -> Result<usize, Fault> {
-        if column_kind(value.kind())? != self.model.schema()[index].kind {
-            return Err("The value must match this column's declared kind.".into());
+        let column = &self.model.schema()[index];
+        let expected = match column.kind {
+            model::ColumnKind::Text => Kind::Text,
+            model::ColumnKind::Number => Kind::Number,
+            model::ColumnKind::Flag => Kind::Boolean,
+        };
+        if value.kind() != expected {
+            return Err(wrong_cell_kind(&column.name, expected, value.kind()).into());
         }
         let bytes = scalar_bytes(value)?;
         if bytes > self.limits.max_cell_bytes {
@@ -310,10 +330,12 @@ impl Table {
                 .saturating_add(column.len())
                 .saturating_add(1),
         )?;
-        let value = self
-            .model
-            .cell(row, column)
-            .map_err(|_| Fault::from("The checked table cell could not be read."))?;
+        let value = self.model.cell(row, column).map_err(|_| {
+            Fault::from(format!(
+                "The checked table cell could not be read for column '{}'.",
+                parser::table_diagnostic_name(column)
+            ))
+        })?;
         charge(budget, cell_bytes(value).saturating_add(1))?;
         match value {
             model::Cell::Text(text) => Ok(Value::Text(Rc::from(text.as_str()))),
@@ -528,6 +550,66 @@ mod diagnostic_tests {
             format!("{zero_err:?}").contains("outside the table"),
             "got: {zero_err:?}"
         );
+    }
+
+    #[test]
+    fn adapter_cell_kind_and_lookup_errors_are_specific_nonrecoverable_and_atomic() {
+        let budget = RunBudget::default();
+        let mut table =
+            Table::new(&[("item", Kind::Text), ("amount", Kind::Number)], &budget).unwrap();
+        table
+            .add(
+                vec![
+                    Value::Text(Rc::from("Tea")),
+                    Value::Number(Decimal::from(12)),
+                ],
+                &budget,
+            )
+            .unwrap();
+        let claims = (budget.live_elements(), budget.live_text_bytes());
+
+        let add_error = table
+            .add(
+                vec![Value::Text(Rc::from("Coffee")), Value::Text(Rc::from("30"))],
+                &budget,
+            )
+            .unwrap_err();
+        assert!(!add_error.skippable);
+        assert_eq!(add_error.why, "Column 'amount' expects a number, got text.");
+        let update_error = table
+            .update(Decimal::from(1), "amount", Value::Boolean(false), &budget)
+            .unwrap_err();
+        assert!(!update_error.skippable);
+        assert_eq!(
+            update_error.why,
+            "Column 'amount' expects a number, got a yes/no value."
+        );
+
+        let unknown_read = table.get(Decimal::from(1), "amuont", &budget).unwrap_err();
+        assert!(!unknown_read.skippable);
+        assert!(unknown_read.why.contains("amuont"));
+        let unknown_update = table
+            .update(
+                Decimal::from(1),
+                "amuont",
+                Value::Number(Decimal::from(9)),
+                &budget,
+            )
+            .unwrap_err();
+        assert!(!unknown_update.skippable);
+        assert!(unknown_update.why.contains("amuont"));
+
+        let row_error = table
+            .update(Decimal::from(0), "amuont", Value::Boolean(false), &budget)
+            .unwrap_err();
+        assert!(row_error.skippable);
+        assert!(row_error.why.contains("row 0 is outside the table"));
+        assert_eq!(table.row_count(), 1);
+        assert_eq!(
+            table.get(Decimal::from(1), "amount", &budget).unwrap(),
+            Value::Number(Decimal::from(12))
+        );
+        assert_eq!((budget.live_elements(), budget.live_text_bytes()), claims);
     }
 
     #[test]

@@ -1,0 +1,5 @@
+show "before"
+set prices to an empty dictionary of number
+set key "tea" of prices to 2.50
+set selected to value of key "tea" in prices
+show selected
