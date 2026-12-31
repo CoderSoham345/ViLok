@@ -1196,3 +1196,16 @@ fn playground_shortcuts_panel_exposes_existing_shortcuts_and_dismissal() {
     assert!(ui.contains("\"Ctrl+Enter\""));
     assert!(ui.contains("set_shortcuts_open(false, true)"));
 }
+
+#[test]
+fn docs_navigation_remains_reachable_without_overflow() {
+    let css = std::fs::read_to_string("website/src/styles.css").unwrap();
+    assert!(css.contains("overflow-wrap: anywhere;"));
+    assert!(css.contains("max-height: calc(100vh - 96px);"));
+    assert!(css.contains("overflow-y: auto;"));
+    assert!(
+        !css.contains(".docs-toc {\n    display: none;")
+            && !css.contains(".docs-toc {\r\n    display: none;"),
+        ".docs-toc must remain reachable on mobile and at 200% zoom"
+    );
+}
