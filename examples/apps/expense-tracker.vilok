@@ -1,0 +1,337 @@
+note Expense tracker: add, list, correct and remove expenses, set category budgets, see a report.
+note Works offline and keeps nothing after it closes. Use one currency for every amount.
+set expenses to table
+    column item as text
+    column category as text
+    column amount as number
+end table
+set budgets to an empty dictionary of number
+set done to no
+
+show "EXPENSE TRACKER"
+repeat until done is yes
+    show ""
+    show "1 Add an expense"
+    show "2 List expenses"
+    show "3 Correct an amount"
+    show "4 Remove an expense"
+    show "5 Set a category budget"
+    show "6 Report"
+    show "7 Show as CSV"
+    show "8 Finish"
+    show "Choose 1 to 8:"
+    ask for a number as choice
+    set known to no
+    set entry_count to rows of expenses
+
+    if choice is 1
+        set known to yes
+        if entry_count is 50
+            show "The tracker is full at 50 expenses. Remove one first."
+        otherwise
+            show "What was it?"
+            ask for text as item
+            set item to trimmed item
+            repeat while item is "" or length of item is more than 40
+                show "Enter a description of 1 to 40 characters."
+                ask for text as item
+                set item to trimmed item
+            end repeat
+            show "Category (press Enter for other):"
+            ask for text as category
+            set category to tidy_category using category
+            repeat while length of category is more than 20
+                show "Enter a category of up to 20 characters."
+                ask for text as category
+                set category to tidy_category using category
+            end repeat
+            show "Amount:"
+            ask for a number as amount
+            set problem to amount_problem using amount
+            repeat while problem is not ""
+                show problem
+                ask for a number as amount
+                set problem to amount_problem using amount
+            end repeat
+            add row item, category, amount to expenses
+            set price to money using amount
+            show "Added:" with item with price with "in" with category
+        end if
+    end if
+
+    if choice is 2
+        set known to yes
+        if entry_count is 0
+            show "No expenses yet."
+        otherwise
+            show "EXPENSES"
+            repeat each place from 1 to entry_count
+                set item to cell item of row place of expenses
+                set category to cell category of row place of expenses
+                set price to money using cell amount of row place of expenses
+                show place with item with price with "in" with category
+            end repeat
+        end if
+    end if
+
+    if choice is 3
+        set known to yes
+        if entry_count is 0
+            show "No expenses yet."
+        otherwise
+            show "Which expense number? (0 to go back)"
+            ask for a number as place
+            set problem to place_problem using place, entry_count
+            repeat while problem is not ""
+                show problem
+                ask for a number as place
+                set problem to place_problem using place, entry_count
+            end repeat
+            if place is more than 0
+                set item to cell item of row place of expenses
+                set old_price to money using cell amount of row place of expenses
+                show item with "is" with old_price
+                show "New amount:"
+                ask for a number as amount
+                set problem to amount_problem using amount
+                repeat while problem is not ""
+                    show problem
+                    ask for a number as amount
+                    set problem to amount_problem using amount
+                end repeat
+                set cell amount of row place of expenses to amount
+                set price to money using amount
+                show "Changed:" with item with "from" with old_price with "to" with price
+            otherwise
+                show "Nothing changed."
+            end if
+        end if
+    end if
+
+    if choice is 4
+        set known to yes
+        if entry_count is 0
+            show "No expenses yet."
+        otherwise
+            show "Which expense number? (0 to go back)"
+            ask for a number as place
+            set problem to place_problem using place, entry_count
+            repeat while problem is not ""
+                show problem
+                ask for a number as place
+                set problem to place_problem using place, entry_count
+            end repeat
+            set answer to "no"
+            set item to ""
+            set price to ""
+            if place is more than 0
+                set item to cell item of row place of expenses
+                set price to money using cell amount of row place of expenses
+                show "Remove" with item with price with "for good? Type yes to remove it:"
+                ask for text as answer
+                set answer to lowercase of trimmed answer
+            end if
+            if answer is "yes"
+                remove row place from expenses
+                show "Removed:" with item with price
+                show "Later expenses moved up one number."
+            otherwise
+                show "Nothing removed."
+            end if
+        end if
+    end if
+
+    if choice is 5
+        set known to yes
+        show "Category (press Enter for other):"
+        ask for text as category
+        set category to tidy_category using category
+        repeat while length of category is more than 20
+            show "Enter a category of up to 20 characters."
+            ask for text as category
+            set category to tidy_category using category
+        end repeat
+        show "Budget for" with category with "(0 for no budget):"
+        ask for a number as amount
+        set problem to ""
+        if amount is not 0
+            set problem to amount_problem using amount
+        end if
+        repeat while problem is not ""
+            show problem
+            ask for a number as amount
+            set problem to ""
+            if amount is not 0
+                set problem to amount_problem using amount
+            end if
+        end repeat
+        if amount is 0
+            try
+                remove key category from budgets
+                show "Budget removed for" with category
+            otherwise
+                show "There was no budget for" with category
+            end try
+        otherwise
+            set key category of budgets to amount
+            set price to money using amount
+            show "Budget for" with category with "is" with price
+        end if
+    end if
+
+    if choice is 6
+        set known to yes
+        set spent to an empty dictionary of number
+        set grand_total to 0
+        set largest to 0
+        set largest_item to ""
+        note Budgeted categories appear even when nothing was spent.
+        set budgeted to keys of budgets
+        for each name in budgeted
+            set key name of spent to 0
+        end for
+        if entry_count is more than 0
+            repeat each place from 1 to entry_count
+                set category to cell category of row place of expenses
+                set amount to cell amount of row place of expenses
+                set so_far to 0
+                try
+                    set so_far to value of key category in spent
+                otherwise
+                    set so_far to 0
+                end try
+                set key category of spent to so_far + amount
+                set grand_total to grand_total + amount
+                if amount is more than largest
+                    set largest to amount
+                    set largest_item to cell item of row place of expenses
+                end if
+            end repeat
+        end if
+
+        show "REPORT"
+        set names to keys of spent
+        set name_count to number of keys in spent
+        if name_count is 0
+            show "No expenses or budgets yet."
+        otherwise
+            note Largest category first. On a tie, budgeted categories first, then the earliest added.
+            set totals to list of 0
+            for each name in names
+                set subtotal to value of key name in spent
+                add subtotal to totals
+            end for
+            remove item 1 from totals
+            repeat name_count times
+                set best to -1
+                set best_place to 1
+                repeat each slot from 1 to name_count
+                    if item slot of totals is more than best
+                        set best to item slot of totals
+                        set best_place to slot
+                    end if
+                end repeat
+                replace item best_place of totals with -1
+                set best_name to item best_place of names
+                set price to money using best
+                set line to best_name with price
+                if grand_total is more than 0
+                    set share to round ((best / grand_total) * 100) to 1 places
+                    set share_text to library json.format_number using share
+                    set pieces to list of "(", share_text, "%)"
+                    set share_text to pieces joined by ""
+                    set line to line with share_text
+                end if
+                show line
+                set limit to 0
+                try
+                    set limit to value of key best_name in budgets
+                otherwise
+                    set limit to 0
+                end try
+                if limit is more than 0
+                    set limit_text to money using limit
+                    if best is more than limit
+                        set gap to money using (best - limit)
+                        show "  OVER budget by" with gap with "of" with limit_text
+                    otherwise
+                        set gap to money using (limit - best)
+                        show "  " with gap with "left of" with limit_text
+                    end if
+                end if
+            end repeat
+            set price to money using grand_total
+            show "Total:" with price with "from" with entry_count with "expenses"
+            if entry_count is more than 0
+                set price to money using largest
+                show "Largest:" with largest_item with price
+            end if
+        end if
+    end if
+
+    if choice is 7
+        set known to yes
+        set sheet to library csv.format using expenses
+        show "Copy the lines below into a file ending in .csv to keep them:"
+        show sheet
+    end if
+
+    if choice is 8
+        set known to yes
+        set done to yes
+    end if
+
+    if known is no
+        show "Enter a whole number from 1 to 8."
+    end if
+end repeat
+show "Goodbye."
+
+note Lowercase, so Food and food count together.
+task tidy_category using typed as text
+    set tidy to lowercase of trimmed typed
+    if tidy is ""
+        set tidy to "other"
+    end if
+    give back tidy
+end task
+
+note Gives back empty text when the amount is fine.
+task amount_problem using amount as number
+    set problem to ""
+    if amount is less than 0.01 or amount is more than 1000000
+        set problem to "Enter an amount from 0.01 to 1000000."
+    otherwise
+        set cents to round amount to 2 places
+        if amount is not cents
+            set problem to "Use at most two decimal places."
+        end if
+    end if
+    give back problem
+end task
+
+note Gives back empty text when the expense number exists, or is 0 for going back.
+task place_problem using place as number, last as number
+    set problem to ""
+    set whole to round place to 0 places
+    if place is not whole or place is less than 0 or place is more than last
+        set problem to "Enter an expense number from the list, or 0 to go back."
+    end if
+    give back problem
+end task
+
+note 4.5 becomes 4.50.
+task money using amount as number
+    set plain to library json.format_number using amount
+    set parts to split plain at "."
+    if length of parts is 1
+        set pieces to list of plain, ".00"
+        set plain to pieces joined by ""
+    otherwise
+        if length of item 2 of parts is 1
+            set pieces to list of plain, "0"
+            set plain to pieces joined by ""
+        end if
+    end if
+    give back plain
+end task

@@ -139,3 +139,125 @@ fn parcel_manifest_handles_no_accepted_parcels_and_partial_capacity() {
     let output = String::from_utf8(partial.stdout).unwrap();
     assert!(output.contains("Remaining capacity: 2 kg\nCapacity used: 33.33 %\n"));
 }
+
+const EXPENSE_PATH: &str = "examples/apps/expense-tracker.vilok";
+const EXPENSE_FEATURES: bool = cfg!(all(
+    feature = "candidate-tables",
+    feature = "candidate-dictionaries",
+    feature = "candidate-library"
+));
+
+fn track(input: &str) -> String {
+    verify(
+        EXPENSE_PATH,
+        include_str!("../examples/apps/expense-tracker.vilok"),
+        input,
+        EXPENSE_FEATURES,
+    )
+}
+
+#[test]
+fn expense_tracker_groups_sorts_and_compares_with_budgets() {
+    let output = track(
+        "1\nCoffee\nFood\n4.5\n1\nBus pass\ntravel\n12\n1\nLunch\n  food \n11.25\n1\nGum\n\n0.99\n\
+         5\nfood\n15\n5\ntravel\n30\n5\nbooks\n20\n6\n8\n",
+    );
+    if EXPENSE_FEATURES {
+        // Food and "  food " are one category, and the largest comes first.
+        assert!(output.contains(
+            "REPORT\n\
+             food 15.75 (54.8%)\n  OVER budget by 0.75 of 15.00\n\
+             travel 12.00 (41.8%)\n   18.00 left of 30.00\n\
+             other 0.99 (3.4%)\n\
+             books 0.00 (0%)\n   20.00 left of 20.00\n\
+             Total: 28.74 from 4 expenses\n\
+             Largest: Bus pass 12.00\n"
+        ));
+        assert!(output.ends_with("Goodbye.\n"));
+    }
+}
+
+#[cfg(all(
+    feature = "candidate-tables",
+    feature = "candidate-dictionaries",
+    feature = "candidate-library"
+))]
+#[test]
+fn expense_tracker_corrects_removes_and_exports() {
+    let start = "1\nCoffee\nfood\n4.5\n1\nBus, day pass\ntravel\n12\n1\nGum\n\n0.99\n";
+    let output = track(&format!("{start}3\n4\n1.5\n1\n5\n4\n2\nYES\n2\n7\n8\n"));
+    assert_eq!(output.matches("Enter an expense number").count(), 2);
+    assert!(output.contains("Changed: Coffee from 4.50 to 5.00\n"));
+    assert!(output.contains("Removed: Bus, day pass 12.00\n"));
+    assert!(output.contains("EXPENSES\n1 Coffee 5.00 in food\n2 Gum 0.99 in other\n"));
+    assert!(output.contains("item,category,amount\nCoffee,food,5\nGum,other,0.99\n"));
+
+    // A tie puts the budgeted category first, and a budget spent exactly is not over.
+    let tie = track("1\nPen\nschool\n5\n1\nTea\nfood\n5\n5\nfood\n5\n6\n8\n");
+    assert!(tie.contains("REPORT\nfood 5.00 (50%)\n   0.00 left of 5.00\nschool 5.00 (50%)\n"));
+
+    // Anything except yes keeps the expense, and 0 goes back.
+    let kept = track(&format!("{start}4\n2\nno\n4\n0\n3\n0\n7\n8\n"));
+    assert_eq!(kept.matches("Nothing removed.\n").count(), 2);
+    assert!(kept.contains("Nothing changed.\n"));
+    assert!(kept.contains("Coffee,food,4.5\n\"Bus, day pass\",travel,12\nGum,other,0.99\n"));
+}
+
+#[cfg(all(
+    feature = "candidate-tables",
+    feature = "candidate-dictionaries",
+    feature = "candidate-library"
+))]
+#[test]
+fn expense_tracker_asks_again_after_unusable_answers() {
+    let long = "x".repeat(41);
+    let output = track(&format!(
+        "9\n1.5\n1\n   \n{long}\nTea\n{}\nfood\n-5\n0\n0.001\n1000000.01\n1.999\n1.001\n1000000\n2\n8\n",
+        "y".repeat(21)
+    ));
+    assert_eq!(
+        output.matches("Enter a whole number from 1 to 8.").count(),
+        2
+    );
+    assert_eq!(output.matches("Enter a description of 1 to 40").count(), 2);
+    assert_eq!(output.matches("Enter a category of up to 20").count(), 1);
+    assert_eq!(output.matches("Enter an amount from 0.01").count(), 4);
+    assert_eq!(output.matches("Use at most two decimal places.").count(), 2);
+    assert!(output.contains("\n1 Tea 1000000.00 in food\n"));
+
+    let empty = track("2\n3\n4\n6\n5\nfood\n0\n5\nfood\n-1\n10\n5\nfood\n0\n6\n8\n");
+    assert_eq!(empty.matches("No expenses yet.\n").count(), 3);
+    assert_eq!(empty.matches("No expenses or budgets yet.\n").count(), 2);
+    assert!(empty.contains("There was no budget for food\n"));
+    assert!(empty.contains("Budget for food is 10.00\n"));
+    assert!(empty.contains("Budget removed for food\n"));
+}
+
+#[cfg(all(
+    feature = "candidate-tables",
+    feature = "candidate-dictionaries",
+    feature = "candidate-library"
+))]
+#[test]
+fn full_expense_tracker_stays_inside_the_run_limits() {
+    // The longest accepted answers, a different category each time, then one too many.
+    let mut input = String::new();
+    for number in 10..60 {
+        input.push_str(&format!(
+            "1\n{}\n{number}{}\n{number}.25\n",
+            "é".repeat(40),
+            "é".repeat(18)
+        ));
+    }
+    input.push_str("1\n2\n6\n6\n6\n7\n8\n");
+    let run = run(EXPENSE_PATH, &input);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let output = String::from_utf8(run.stdout).unwrap();
+    assert!(output.contains("The tracker is full at 50 expenses. Remove one first.\n"));
+    let total = "Total: 1737.50 from 50 expenses\n";
+    assert_eq!(output.matches(total).count(), 3);
+}
