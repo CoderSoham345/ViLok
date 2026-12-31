@@ -30,6 +30,13 @@ pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
         | "stats.maximum"
         | "stats.variance"
         | "stats.sample_variance" => (vec![numbers], Number),
+        // Catalog 1.2.0.
+        "stats.standard_deviation" | "stats.sample_standard_deviation" => {
+            (vec![numbers, Number], Number)
+        }
+        "stats.weighted_mean" => (vec![numbers, numbers], Number),
+        "stats.cumulative_sums" => (vec![numbers], numbers),
+        "stats.sliding_sums" | "stats.moving_averages" => (vec![numbers, Number], numbers),
         _ => return None,
     })
 }
@@ -171,8 +178,131 @@ pub(super) fn call(name: &str, args: Vec<Value>, budget: &EvalBudget) -> Result<
             charge(budget, values.len().saturating_mul(2))?;
             variance(&values, sample).map(Value::Number)
         }
+        "stats.standard_deviation" | "stats.sample_standard_deviation" => {
+            let sample = name == "stats.sample_standard_deviation";
+            nonempty(&values)?;
+            if sample && values.len() < 2 {
+                return Err(Fault::skippable(
+                    "A sample standard deviation needs at least two numbers.",
+                ));
+            }
+            let Some(Value::Number(places)) = args.get(1) else {
+                return Err("Expected a number of decimal places.".into());
+            };
+            let places = places
+                .to_i64()
+                .filter(|n| (0..=MAX_DEVIATION_PLACES).contains(n))
+                .ok_or_else(|| {
+                    Fault::skippable(format!(
+                        "The number of decimal places must be a whole number from 0 through {MAX_DEVIATION_PLACES}."
+                    ))
+                })? as usize;
+            charge(budget, values.len().saturating_mul(2))?;
+            let (numerator, denominator) = variance_ratio(&values, sample)?;
+            root_of_ratio(&numerator, &denominator, places, budget).map(Value::Number)
+        }
+        "stats.weighted_mean" => {
+            let weights = numbers(&args[1], budget)?;
+            weighted_mean(&values, &weights, budget)
+        }
+        "stats.cumulative_sums" => {
+            nonempty(&values)?;
+            charge(budget, values.len())?;
+            let mut running = wide(Decimal::ZERO)?;
+            let mut out = Vec::new();
+            out.try_reserve_exact(values.len())
+                .map_err(|_| Fault::from("Could not reserve the totals."))?;
+            for &value in &values {
+                running = wide_add(&running, &wide(value)?)?;
+                out.push(narrow(&running)?);
+            }
+            number_list(out, budget)
+        }
+        "stats.sliding_sums" | "stats.moving_averages" => {
+            let window = window(&values, args.get(1))?;
+            charge(budget, values.len().saturating_mul(2))?;
+            let size = count(&values[..window])?;
+            let mut sum = total(&values[..window])?;
+            let mut out = Vec::new();
+            out.try_reserve_exact(values.len() - window + 1)
+                .map_err(|_| Fault::from("Could not reserve the window results."))?;
+            for start in 0..=values.len() - window {
+                if start > 0 {
+                    sum = wide_add(&sum, &wide(values[start + window - 1])?)?
+                        .checked_sub(&wide(values[start - 1])?, WIDE)
+                        .map_err(wide_error)?;
+                }
+                out.push(if name == "stats.sliding_sums" {
+                    narrow(&sum)?
+                } else {
+                    divide(&sum, &size)?
+                });
+            }
+            number_list(out, budget)
+        }
         _ => Err("Unknown pure statistics library function.".into()),
     }
+}
+
+/// A whole window length from 1 through the number of values.
+fn window(values: &[Decimal], length: Option<&Value>) -> Result<usize, Fault> {
+    let Some(Value::Number(length)) = length else {
+        return Err("Expected a window length.".into());
+    };
+    nonempty(values)?;
+    length
+        .to_i64()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| (1..=values.len()).contains(n))
+        .ok_or_else(|| {
+            Fault::skippable(format!(
+                "The window length must be a whole number from 1 through {}, the number of values.",
+                values.len()
+            ))
+        })
+}
+
+/// `sum(value * weight) / sum(weight)` from exact intermediates and one
+/// final division rounded like `/`. Weights may not be negative, and at
+/// least one must be above zero.
+fn weighted_mean(
+    values: &[Decimal],
+    weights: &[Decimal],
+    budget: &EvalBudget,
+) -> Result<Value, Fault> {
+    nonempty(values)?;
+    if values.len() != weights.len() {
+        return Err(Fault::skippable(format!(
+            "A weighted mean needs one weight per value: {} values but {} weights.",
+            values.len(),
+            weights.len()
+        )));
+    }
+    if weights.iter().any(|w| w.is_negative()) {
+        return Err(Fault::skippable("Weights cannot be negative."));
+    }
+    charge(budget, values.len().saturating_mul(2))?;
+    let mut weighted = wide(Decimal::ZERO)?;
+    for (&value, &weight) in values.iter().zip(weights) {
+        weighted = wide_add(&weighted, &wide_mul(&wide(value)?, &wide(weight)?)?)?;
+    }
+    let weight_total = total(weights)?;
+    if weights.iter().all(|w| w.is_zero()) {
+        return Err(Fault::skippable(
+            "A weighted mean needs at least one weight above 0.",
+        ));
+    }
+    divide(&weighted, &weight_total).map(Value::Number)
+}
+
+/// A fresh list of numbers inside the shared list limits and budget.
+fn number_list(values: Vec<Decimal>, budget: &EvalBudget) -> Result<Value, Fault> {
+    let mut list = List::new_typed(ElementKind::Decimal, ListLimits::default(), &budget.lists);
+    for value in values {
+        list.add(ListElement::decimal(value))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(Value::List(Rc::new(RefCell::new(list))))
 }
 
 /// Exact population or sample variance from one rounding:
@@ -181,6 +311,12 @@ pub(super) fn call(name: &str, args: Vec<Value>, budget: &EvalBudget) -> Result<
 /// unchanged and keeps typical intermediates short. All intermediates are
 /// exact and unbounded by the Number range; only the final result must fit.
 fn variance(values: &[Decimal], sample: bool) -> Result<Decimal, Fault> {
+    let (numerator, denominator) = variance_ratio(values, sample)?;
+    divide(&numerator, &denominator)
+}
+
+/// The exact variance as a ratio of two wide values, before any rounding.
+fn variance_ratio(values: &[Decimal], sample: bool) -> Result<(Wide, Wide), Fault> {
     let origin = wide(values[0])?;
     let n = count(values)?;
     let mut sum = wide(Decimal::ZERO)?;
@@ -201,7 +337,97 @@ fn variance(values: &[Decimal], sample: bool) -> Result<Decimal, Fault> {
     } else {
         n.clone()
     };
-    divide(&numerator, &wide_mul(&n, &others)?)
+    Ok((numerator, wide_mul(&n, &others)?))
+}
+
+/// Most decimal places a standard deviation may produce (the division scale).
+const MAX_DEVIATION_PLACES: i64 = crate::decimal::DIVISION_SCALE as i64;
+
+fn wide_cmp(a: &Wide, b: &Wide) -> Result<std::cmp::Ordering, Fault> {
+    a.checked_cmp(b, WIDE).map_err(wide_error)
+}
+
+/// `floor(a / b)` for `a >= 0` and `b > 0`. The wide division rounds to the
+/// nearest whole number, so it is at most one above the floor.
+fn floor_div(a: &Wide, b: &Wide) -> Result<Wide, Fault> {
+    let q = a.checked_div(b, 0, WIDE).map_err(wide_error)?;
+    if wide_cmp(&wide_mul(&q, b)?, a)? == std::cmp::Ordering::Greater {
+        q.checked_sub(&wide(Decimal::from(1))?, WIDE)
+            .map_err(wide_error)
+    } else {
+        Ok(q)
+    }
+}
+
+/// `10^exponent` as a wide value.
+fn power_of_ten(exponent: usize) -> Result<Wide, Fault> {
+    Wide::parse(&format!("1{}", "0".repeat(exponent)), WIDE).map_err(wide_error)
+}
+
+/// `floor(sqrt(r))` for a whole `r >= 0`, by Newton's method from above.
+/// Each round is charged; the count is about the number of digits.
+fn integer_square_root(r: &Wide, budget: &EvalBudget) -> Result<Wide, Fault> {
+    let zero = wide(Decimal::ZERO)?;
+    if wide_cmp(r, &zero)? == std::cmp::Ordering::Equal {
+        return Ok(zero);
+    }
+    let two = wide(Decimal::from(2))?;
+    let digits = r.to_string().len();
+    // 10^ceil(digits / 2) is above sqrt(r), so the sequence only falls.
+    let mut x = power_of_ten(digits.div_ceil(2))?;
+    loop {
+        charge(budget, 1)?;
+        let y = floor_div(&wide_add(&x, &floor_div(r, &x)?)?, &two)?;
+        if wide_cmp(&y, &x)? != std::cmp::Ordering::Less {
+            return Ok(x);
+        }
+        x = y;
+    }
+}
+
+/// `sqrt(numerator / denominator)` rounded once to `places`, ties away
+/// from zero. The ratio is never rounded first: the root is taken of the
+/// exact ratio scaled by one extra digit, then that digit is rounded.
+fn root_of_ratio(
+    numerator: &Wide,
+    denominator: &Wide,
+    places: usize,
+    budget: &EvalBudget,
+) -> Result<Decimal, Fault> {
+    let extra = places + 1;
+    let scaled = wide_mul(numerator, &power_of_ten(2 * extra)?)?;
+    let root = integer_square_root(&floor_div(&scaled, denominator)?, budget)?;
+    let ten = wide(Decimal::from(10))?;
+    let kept = floor_div(&root, &ten)?;
+    let last = root
+        .checked_sub(&wide_mul(&kept, &ten)?, WIDE)
+        .map_err(wide_error)?;
+    let rounded = if wide_cmp(&last, &wide(Decimal::from(5))?)? == std::cmp::Ordering::Less {
+        kept
+    } else {
+        wide_add(&kept, &wide(Decimal::from(1))?)?
+    };
+    // An exact shift back by `places` digits; nothing is rounded here.
+    narrow(
+        &rounded
+            .checked_div(&power_of_ten(places)?, places, WIDE)
+            .map_err(wide_error)?,
+    )
+}
+
+/// `(new - old) * 100 / old` from exact intermediates and one final division
+/// rounded like `/`. Used by `math.percent_change`.
+pub(super) fn percent_change(old: Decimal, new: Decimal) -> Result<Value, Fault> {
+    if old.is_zero() {
+        return Err(Fault::skippable(
+            "A percent change needs a starting value other than 0.",
+        ));
+    }
+    let change = wide(new)?
+        .checked_sub(&wide(old)?, WIDE)
+        .map_err(wide_error)?;
+    let scaled = wide_mul(&change, &wide(Decimal::from(100))?)?;
+    divide(&scaled, &wide(old)?).map(Value::Number)
 }
 
 #[cfg(test)]
@@ -334,5 +560,85 @@ mod tests {
             }
         }
         assert!(!error.expect("the shared step budget runs out").skippable);
+    }
+
+    fn two(name: &str, data: &[&str], places: &str) -> Result<Value, Fault> {
+        let budget = EvalBudget::new(100_000);
+        let input = list(data, &budget);
+        call(name, vec![input, n(places)], &budget)
+    }
+
+    #[test]
+    fn standard_deviation_roots_the_exact_variance_once() {
+        let sd = "stats.standard_deviation";
+        let sample = "stats.sample_standard_deviation";
+        // The rounded variance would be 0 here; the exact ratio is 1e-12.
+        assert_eq!(two(sd, &["0", "0.000002"], "10").unwrap(), n("0.000001"));
+        // The variance (1.6e19) is outside the Number range; the root is not.
+        assert_eq!(two(sd, &["0", "8000000000"], "0").unwrap(), n("4000000000"));
+        assert_eq!(
+            two(sample, &["0", "8000000000"], "2").unwrap(),
+            n("5656854249.49")
+        );
+        let scores = ["2", "4", "4", "4", "5", "5", "7", "9"];
+        assert_eq!(two(sd, &scores, "2").unwrap(), n("2"));
+        assert_eq!(two(sample, &scores, "4").unwrap(), n("2.1381"));
+        assert_eq!(two(sd, &["7"], "3").unwrap(), n("0"));
+        // sqrt(1/3) = 0.57735...: one rounding at each requested place count.
+        assert_eq!(two(sd, &["0", "1", "1"], "0").unwrap(), n("0"));
+        assert_eq!(two(sd, &["0", "1", "1"], "3").unwrap(), n("0.471"));
+        assert!(two(sample, &["7"], "2").unwrap_err().skippable);
+        assert!(two(sd, &["1", "2"], "11").unwrap_err().skippable);
+        assert!(two(sd, &["1", "2"], "1.5").unwrap_err().skippable);
+        assert!(two(sd, &[], "2").unwrap_err().skippable);
+    }
+
+    fn shown(value: Value) -> Vec<String> {
+        let Value::List(list) = value else {
+            panic!("expected a list")
+        };
+        let list = list.borrow();
+        (0..list.len())
+            .map(|i| numeric_element(list.get(i).unwrap()).unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn window_and_weighted_results_keep_wide_intermediates() {
+        let budget = EvalBudget::new(100_000);
+        let values = list(&["2", "4"], &budget);
+        let weights = list(&["4000000000000000000", "4000000000000000000"], &budget);
+        assert_eq!(
+            call("stats.weighted_mean", vec![values, weights], &budget).unwrap(),
+            n("3")
+        );
+        let big = list(
+            &[
+                "5000000000000000000",
+                "5000000000000000000",
+                "4000000000000000000",
+            ],
+            &budget,
+        );
+        let averages = call("stats.moving_averages", vec![big.clone(), n("2")], &budget).unwrap();
+        assert_eq!(
+            shown(averages),
+            ["5000000000000000000", "4500000000000000000"]
+        );
+        // The sum itself cannot be shown, so sliding sums report a data error.
+        assert!(
+            call("stats.sliding_sums", vec![big, n("2")], &budget)
+                .unwrap_err()
+                .skippable
+        );
+        let mixed = list(&["5", "-8", "3", "-1.5"], &budget);
+        assert_eq!(
+            shown(call("stats.cumulative_sums", vec![mixed.clone()], &budget).unwrap()),
+            ["5", "-3", "0", "-1.5"]
+        );
+        assert_eq!(
+            shown(call("stats.sliding_sums", vec![mixed, n("2")], &budget).unwrap()),
+            ["-3", "-5", "1.5"]
+        );
     }
 }

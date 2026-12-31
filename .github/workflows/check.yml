@@ -19,23 +19,29 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - name: Verify explicit legacy opt-out rejects the promoted grammar
-        run: cargo test --locked --no-default-features --test nested_collections_source --test big_decimal_source --test fixed_collections_source --test dictionary_source --test table_source --test matrix_arithmetic_source --test tuple_source --test set_source --test queue_source
+        run: cargo test --locked --no-default-features --test nested_collections_source --test big_decimal_source --test fixed_collections_source --test dictionary_source --test table_source --test matrix_arithmetic_source --test tuple_source --test set_source --test queue_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone nested compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-nested-collections --test nested_collections_source
+        run: cargo test --locked --no-default-features --features candidate-nested-collections --test nested_collections_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone BigDecimal compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-big-decimal --test big_decimal_source
+        run: cargo test --locked --no-default-features --features candidate-big-decimal --test big_decimal_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone fixed-collection compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-fixed-collections --test fixed_collections_source --test matrix_arithmetic_source
+        run: cargo test --locked --no-default-features --features candidate-fixed-collections --test fixed_collections_source --test matrix_arithmetic_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone queue compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-queues --test queue_source
+        run: cargo test --locked --no-default-features --features candidate-queues --test queue_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone dictionary compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-dictionaries --test dictionary_source
+        run: cargo test --locked --no-default-features --features candidate-dictionaries --test dictionary_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone typed-table compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-tables --test table_source
+        run: cargo test --locked --no-default-features --features candidate-tables --test table_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone tuple compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-tuples --test tuple_source
+        run: cargo test --locked --no-default-features --features candidate-tuples --test tuple_source --test versioned_compatibility_corpus_prototype
       - name: Verify standalone ordered set compatibility feature
-        run: cargo test --locked --no-default-features --features candidate-sets --test set_source
+        run: cargo test --locked --no-default-features --features candidate-sets --test set_source --test versioned_compatibility_corpus_prototype
+      - name: Verify pure-library compatibility corpus and implied features
+        run: cargo test --locked --no-default-features --features candidate-library --test versioned_compatibility_corpus_prototype
+      - name: Verify opt-in library alias compatibility corpus
+        run: cargo test --locked --no-default-features --features candidate-library-extended --test versioned_compatibility_corpus_prototype
+      - name: Verify mixed partial collection compatibility corpus
+        run: cargo test --locked --no-default-features --features candidate-fixed-collections,candidate-tuples,candidate-queues,candidate-sets --test versioned_compatibility_corpus_prototype
       - name: Check all source features together
         run: cargo test --locked --all-features
       - run: cargo clippy --locked --all-features --all-targets -- -D warnings

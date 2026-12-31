@@ -1,0 +1,15 @@
+note Candidate example: bounded pattern matching and filtering (requires --features candidate-pattern-matching)
+set log_line to "WARN user=42 code=E105 code=E208"
+show library pattern.matches using log_line, "WARN*"
+show library pattern.find using log_line, "E[0-9][0-9][0-9]"
+show library pattern.count using log_line, "E[0-9][0-9][0-9]"
+set codes to library pattern.extract using log_line, "E[0-9][0-9][0-9]"
+show item 1 of codes
+show item 2 of codes
+set masked_user to library pattern.replace using log_line, "user=[0-9][0-9]", "user=XX"
+show library pattern.replace using masked_user, "E[0-9][0-9][0-9]", "EXX"
+try
+    set bad to library pattern.matches using "abc", "[z-a]"
+otherwise
+    show "invalid pattern caught"
+end try

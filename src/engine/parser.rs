@@ -130,7 +130,7 @@ const RESERVED: &[&str] = &[
     "through",
 ];
 
-fn is_valid_name(name: &str) -> bool {
+pub(super) fn is_valid_name(name: &str) -> bool {
     if name.is_empty() || RESERVED.contains(&name) {
         return false;
     }
@@ -465,7 +465,7 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-fn kind_name_with_article(kind: Kind) -> &'static str {
+pub(super) fn kind_name_with_article(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "text",
         Kind::Number => "a number",
@@ -681,11 +681,44 @@ fn table_schema<'a, 'n>(
         .map(Vec::as_slice)
         .ok_or_else(|| "Expected a table with a checked schema.".to_string())
 }
+// The attempted column can be an arbitrary source token. Display only short
+// identifier-like names, following the existing diagnostic name limit.
+pub(super) fn table_diagnostic_name(name: &str) -> &str {
+    if !name.is_empty()
+        && name.len() <= DIAGNOSTIC_NAME_LIMIT
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        name
+    } else {
+        "<name omitted>"
+    }
+}
+
 fn table_column(names: &Names<'_>, table: &str, column: &str) -> Result<Kind, String> {
     table_schema(names, table)?
         .iter()
         .find_map(|(name, kind)| (*name == column).then_some(*kind))
-        .ok_or_else(|| "This table has no such column.".to_string())
+        .ok_or_else(|| {
+            format!(
+                "Unknown table column '{}' in '{}'. Check its column declarations.",
+                table_diagnostic_name(column),
+                table_diagnostic_name(table)
+            )
+        })
+}
+
+fn table_row_number<'a>(word: &'a str, names: &Names<'_>, table: &str) -> Result<Term<'a>, String> {
+    let (row, kind) = term(word, names)?;
+    if kind != Kind::Number {
+        return Err(format!(
+            "A row position in '{}' needs a number, got {}. Row positions start at 1.",
+            table_diagnostic_name(table),
+            kind_name_with_article(kind)
+        ));
+    }
+    Ok(row)
 }
 
 fn parse_sign(word: &str) -> Result<Option<Sign>, String> {
@@ -713,7 +746,7 @@ fn parse_collection_part<'a>(
         match &parts[*pos..] {
             ["cell", column, "of", "row", row, "of", name, ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 *pos += 7;
                 return Ok(Some((
                     Expression::TableCell(name, column, Box::new(row)),
@@ -938,9 +971,13 @@ fn parse_atom_part<'a>(
         let Some(&value) = parts.get(*pos) else {
             return Err("Add a value after 'type of', like 'type of age'.".into());
         };
-        let (_, kind) = term(value, names)?;
+        let (operand, kind) = term(value, names)?;
+        let name = match operand {
+            Term::Name(name) => Some(name),
+            Term::Literal(_) => None,
+        };
         *pos += 1;
-        Ok((Expression::TypeOf(kind), Kind::Text))
+        Ok((Expression::TypeOf(kind, name), Kind::Text))
     } else if token == "absolute"
         && parts.get(*pos..=*pos + 2) == Some(&["absolute", "value", "of"])
     {
@@ -2388,12 +2425,16 @@ fn parse_condition<'a>(tokens: &[&'a str], names: &Names) -> Result<Condition<'a
             if left_tokens.len() != 1 {
                 return Err("Check one value's type at a time, like 'if age is a number'.".into());
             }
-            let (_, actual_kind) = term(left_tokens[0], names)?;
+            let (operand, actual_kind) = term(left_tokens[0], names)?;
             let matches = match checked_kind {
                 Some(expected) => actual_kind == expected,
                 None => matches!(actual_kind, Kind::List(_)),
             };
-            return Ok(Condition::Static(matches));
+            let name = match operand {
+                Term::Name(name) => Some(name),
+                Term::Literal(_) => None,
+            };
+            return Ok(Condition::Static(matches, name));
         }
 
         if right_tokens.first() == Some(&"not") && right_tokens.get(1) == Some(&"between") {
@@ -2830,7 +2871,12 @@ fn is_note_line(trimmed: &str) -> bool {
 
 /// After two paths join, keep only the names that both paths set to the same
 /// kind (and, for records, the fields both paths agree on).
-fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, second: &Names<'a>) {
+fn keep_names_set_on_both_paths<'a>(
+    names: &mut Names<'a>,
+    first: &Names<'a>,
+    second: &Names<'a>,
+) -> Vec<&'a str> {
+    let mut introduced = Vec::new();
     for (&name, &kind) in &first.kinds {
         if second.get(name) == Some(&kind) {
             if kind == Kind::Table {
@@ -2839,12 +2885,16 @@ fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, se
                     second.table_columns.get(name),
                 ) && a == b
                 {
-                    names.insert(name, kind);
+                    if names.insert(name, kind).is_none() {
+                        introduced.push(name);
+                    }
                     names.table_columns.insert(name, a.clone());
                 }
                 continue;
             }
-            names.insert(name, kind);
+            if names.insert(name, kind).is_none() {
+                introduced.push(name);
+            }
             if kind == Kind::Record
                 && let (Some(first_fields), Some(second_fields)) = (
                     first.record_fields.get(name),
@@ -2862,6 +2912,8 @@ fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, se
             }
         }
     }
+    introduced.sort_unstable();
+    introduced
 }
 
 type StatementParser<'a> =
@@ -3033,8 +3085,8 @@ impl<'a> Parser<'a> {
         let yes = self.block(&mut yes_names, depth + 1)?;
         let mut no_names = names.clone();
         let no = self.parse_otherwise(names, &mut no_names, depth)?;
-        keep_names_set_on_both_paths(names, &yes_names, &no_names);
-        Ok(Action::If(condition, yes, no))
+        let joined = keep_names_set_on_both_paths(names, &yes_names, &no_names);
+        Ok(Action::If(condition, yes, no, joined))
     }
 
     // The yes-body descent must not reserve stack space for the alternate branch.
@@ -3152,8 +3204,8 @@ impl<'a> Parser<'a> {
                     return Err("Add at least one step after 'otherwise', like 'show \"That did not work.\"', so a failure is never silent.".into());
                 }
                 self.close(line, "try")?;
-                keep_names_set_on_both_paths(names, &try_names, &handler_names);
-                Action::Try(body, handler)
+                let joined = keep_names_set_on_both_paths(names, &try_names, &handler_names);
+                Action::Try(body, handler, joined)
             }
             ["try", ..] => {
                 return Err("Write 'try' on its own line, with the steps to try under it.".into());
@@ -3431,8 +3483,14 @@ impl<'a> Parser<'a> {
                         "Choose a new name for this loop item; '{item_name}' is already in use."
                     ));
                 }
-                let element_kind = list_kind(list_name, names)?;
-                let item_kind = source_kind_for_element(element_kind);
+                let item_kind = match names.get(list_name) {
+                    Some(Kind::Fixed(kind @ (FixedKind::Numbers | FixedKind::Text)))
+                        if FIXED_CANDIDATE =>
+                    {
+                        kind.scalar()
+                    }
+                    _ => source_kind_for_element(list_kind(list_name, names)?),
+                };
                 let mut loop_names = names.clone();
                 define(&mut loop_names, item_name, item_kind)?;
                 self.iterating_lists.push(list_name);
@@ -3677,31 +3735,43 @@ impl<'a> Parser<'a> {
                     }
                     if end == parts.len() || (parts[end] == "," && depth == 0) {
                         if start == end || expressions.len() >= schema.len() {
-                            return Err("Supply exactly one value for each table column, separated by commas.".into());
+                            return Err(format!(
+                                "Table '{}' needs exactly {} row values, one for each column, separated by commas.",
+                                table_diagnostic_name(name),
+                                schema.len()
+                            ));
                         }
                         let (value, kind) = expression(&parts[start..end], names)?;
-                        if kind != schema[expressions.len()].1 {
-                            return Err("A row value does not match its declared column kind.".into());
+                        let (column, expected) = schema[expressions.len()];
+                        if kind != expected {
+                            return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, expected, kind)));
                         }
                         expressions.push(value);
                         start = end + 1;
                     }
                 }
                 if expressions.len() != schema.len() {
-                    return Err("Supply exactly one value for each table column.".into());
+                    return Err(format!(
+                        "Table '{}' needs exactly {} row values, one for each column; got {}.",
+                        table_diagnostic_name(name),
+                        schema.len(),
+                        expressions.len()
+                    ));
                 }
                 Ok(Action::TableAdd(name, expressions))
             }
             ["set", "cell", column, "of", "row", row, "of", name, "to", parts @ ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 let (value, actual) = expression(parts, names)?;
-                if actual != kind { return Err("The new value must match the table column's declared kind.".into()); }
+                if actual != kind {
+                    return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, kind, actual)));
+                }
                 Ok(Action::TableUpdate(name, column, Box::new((row, value))))
             }
             ["remove", "row", row, "from", name] => {
                 table_schema(names, name)?;
-                Ok(Action::TableRemove(name, fixed_number(row, names)?))
+                Ok(Action::TableRemove(name, table_row_number(row, names, name)?))
             }
             _ => Err("Use 'add row ... to table_name', 'set cell ... of row ... of table_name to ...' or 'remove row ... from table_name'.".into()),
         }
@@ -4130,6 +4200,7 @@ impl<'a> Parser<'a> {
                     ) =>
             {
                 self.reject_constant(names, name)?;
+                self.reject_iteration_mutation(name)?;
                 let Some(Kind::Fixed(kind)) = names.get(name) else {
                     unreachable!()
                 };
@@ -5013,6 +5084,44 @@ fn task_header<'a>(
     Ok((task_name, result))
 }
 
+// A block may finish normally or transfer to its enclosing loop. A return is
+// represented by neither kind of exit. Resource/data faults are handled by the
+// runtime (including the enclosing try), not by this structural analysis.
+fn block_exits(program: &Program<'_>) -> (bool, bool) {
+    let mut normal = true;
+    let mut loop_control = false;
+    for step in &program.steps {
+        if !normal {
+            break;
+        }
+        let (next_normal, next_loop_control) = match &step.action {
+            Action::GiveBack(_) => (false, false),
+            Action::Break | Action::Continue => (false, true),
+            Action::If(_, yes, no, _) | Action::Try(yes, no, _) => {
+                let (yes_normal, yes_loop) = block_exits(yes);
+                let (no_normal, no_loop) = block_exits(no);
+                (yes_normal || no_normal, yes_loop || no_loop)
+            }
+            Action::RepeatUntil(_, body) => {
+                // The body runs at least once. A body that always returns does
+                // not fall through; otherwise a condition or break may exit.
+                let (body_normal, body_loop) = block_exits(body);
+                (body_normal || body_loop, false)
+            }
+            // Other loops can execute zero times; a conservative check does
+            // not assume that a particular loop condition or range is true.
+            _ => (true, false),
+        };
+        normal = next_normal;
+        loop_control |= next_loop_control;
+    }
+    (normal, loop_control)
+}
+
+fn block_returns(program: &Program<'_>) -> bool {
+    block_exits(program) == (false, false)
+}
+
 fn task_definition<'a>(
     raw: RawTask<'a>,
     name: &'a str,
@@ -5021,21 +5130,6 @@ fn task_definition<'a>(
     procedure_names: &HashSet<&'a str>,
     signatures: &HashMap<&'a str, TaskSignature<'a>>,
 ) -> Result<TaskDefinition<'a>, (usize, String)> {
-    let last_return = raw
-        .body
-        .iter()
-        .rev()
-        .find(|(_, tokens)| tokens.len() >= 2 && tokens[..2] == ["give", "back"])
-        .map(|(line, tokens)| (*line, tokens.clone()));
-    let Some((return_line, return_tokens)) = last_return else {
-        return Err((
-            raw.line,
-            "End a task with 'give back value' to return its result.".into(),
-        ));
-    };
-    if return_tokens.len() < 3 {
-        return Err((return_line, "Add a value after 'give back'.".into()));
-    }
     let mut names = Names::new();
     names.task_names.clone_from(task_names);
     names.procedure_names.clone_from(procedure_names);
@@ -5054,24 +5148,33 @@ fn task_definition<'a>(
     let body = parser
         .block(&mut names, 0)
         .map_err(|why| (parser.line, why))?;
-    parser.line = return_line;
-    let (return_value, return_kind) =
-        expression(&return_tokens[2..], &names).map_err(|why| (parser.line, why))?;
-    if matches!(return_kind, Kind::Tuple(_))
-        || parser
-            .return_kinds
-            .iter()
-            .any(|(_, kind)| matches!(kind, Kind::Tuple(_)))
-    {
-        for &(line, kind) in &parser.return_kinds {
-            if kind != return_kind {
-                return Err((
-                    line,
-                    "Every tuple task return must have the same ordered scalar kinds and arity."
-                        .into(),
-                ));
-            }
+    // Return kinds were checked in their original lexical environment while
+    // parsing each step. Do not reparse a nested return with post-block names.
+    let Some(&(return_line, return_kind)) = parser.return_kinds.last() else {
+        return Err((
+            raw.line,
+            "End a task with 'give back value' to return its result.".into(),
+        ));
+    };
+    for &(line, kind) in &parser.return_kinds {
+        if kind != return_kind {
+            let why = if matches!(kind, Kind::Tuple(_)) || matches!(return_kind, Kind::Tuple(_)) {
+                "Every tuple task return must have the same ordered scalar kinds and arity.".into()
+            } else {
+                format!(
+                    "Every task return must have the same kind; expected {}, not {}.",
+                    kind_name(return_kind),
+                    kind_name(kind)
+                )
+            };
+            return Err((line, why));
         }
+    }
+    if !block_returns(&body) {
+        return Err((
+            raw.line,
+            "Every path through a returning task must give back a value. Add a final 'give back' for any path that can finish without one.".into(),
+        ));
     }
     if !matches!(
         return_kind,
@@ -5085,7 +5188,7 @@ fn task_definition<'a>(
             | Kind::Tuple(_)
     ) {
         return Err((
-            parser.line,
+            return_line,
             "Tasks can return text, numbers, yes/no values, bounded lists or fixed tuples.".into(),
         ));
     }
@@ -5094,26 +5197,57 @@ fn task_definition<'a>(
         parameters,
         return_kind,
         body,
-        return_value,
-        return_line,
     })
 }
 
-pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
-    let error = |line: usize, why: String| format!("Line {line}: {why} No steps ran.");
+fn source_sections<'a>(
+    source: &'a str,
+    preceding_lines: usize,
+) -> Result<TaskSections<'a>, SourceError> {
     let mut lines = Vec::new();
     for (index, text) in source.trim_start_matches('\u{feff}').lines().enumerate() {
         let trimmed = text.trim();
         if trimmed.is_empty() || is_note_line(trimmed) {
             continue;
         }
-        let line = index + 1;
-        lines.push((line, words(trimmed).map_err(|why| error(line, why))?));
+        let line = preceding_lines + index + 1;
+        lines.push((line, words(trimmed).map_err(|why| (line, why))?));
     }
+    split_tasks(lines)
+}
+
+pub(super) fn check_project<'a>(
+    source: &'a str,
+    task_sources: &[&'a str],
+) -> Result<Program<'a>, String> {
+    let error = |line: usize, why: String| format!("Line {line}: {why} No steps ran.");
     let TaskSections {
         main: main_lines,
-        tasks: raw_tasks,
-    } = split_tasks(lines).map_err(|(line, why)| error(line, why))?;
+        tasks: mut raw_tasks,
+    } = source_sections(source, 0).map_err(|(line, why)| error(line, why))?;
+    let mut preceding_lines = source.trim_start_matches('\u{feff}').lines().count();
+    for &task_source in task_sources {
+        // Parse each file's boundaries independently. An unfinished task in
+        // one file must never be completed by tokens from a different file.
+        let sections = source_sections(task_source, preceding_lines)
+            .map_err(|(line, why)| error(line, why))?;
+        if let Some((line, _)) = sections.main.first() {
+            return Err(error(
+                *line,
+                "A task file may contain only tasks and notes. Put main steps in the entry program."
+                    .into(),
+            ));
+        }
+        if sections.tasks.len() > MAX_TASKS - raw_tasks.len() {
+            let line = sections.tasks[MAX_TASKS - raw_tasks.len()].line;
+            return Err(error(
+                line,
+                format!("A program can define at most {MAX_TASKS} tasks."),
+            ));
+        }
+        raw_tasks.extend(sections.tasks);
+        preceding_lines += task_source.trim_start_matches('\u{feff}').lines().count();
+    }
     let mut task_names = HashSet::new();
     for task in &raw_tasks {
         let Some(task_name) = task.header.get(1).copied() else {
@@ -5132,9 +5266,9 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
     let procedure_names: HashSet<_> = raw_tasks
         .iter()
         .filter(|raw| {
-            raw.body
-                .last()
-                .is_none_or(|(_, tokens)| tokens.len() < 3 || tokens[..2] != ["give", "back"])
+            !raw.body
+                .iter()
+                .any(|(_, tokens)| tokens.starts_with(&["give", "back"]))
         })
         .map(|raw| raw.header[1])
         .collect();
@@ -5241,14 +5375,10 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
         }
     }
     for raw in task_order {
-        if raw
-            .body
-            .last()
-            .is_none_or(|(_, tokens)| tokens.len() < 3 || tokens[..2] != ["give", "back"])
-        {
+        let name = raw.header.get(1).copied().expect("task name checked above");
+        if procedure_names.contains(name) {
             continue;
         }
-        let name = raw.header.get(1).copied().expect("task name checked above");
         let parameters = parsed_headers
             .iter()
             .find(|(candidate, _)| *candidate == name)
@@ -5274,12 +5404,8 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
     }
     let mut procedures = Vec::new();
     for raw in &raw_tasks {
-        if raw
-            .body
-            .last()
-            .is_none_or(|(_, tokens)| tokens.len() < 3 || tokens[..2] != ["give", "back"])
-        {
-            let name = raw.header[1];
+        let name = raw.header[1];
+        if procedure_names.contains(name) {
             let (_, parameters) =
                 task_header(raw, &task_names).map_err(|(line, why)| error(line, why))?;
             let mut names = Names::new();

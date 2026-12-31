@@ -1,0 +1,12 @@
+note Monthly budget, composed with two task files chosen by the caller.
+set cap to 100
+set expenses to list of 19.95, 42, 8.05
+set spent to 0
+for each expense in expenses
+    set spent to spent + expense
+end for
+set remaining to remaining_budget using cap, spent
+set percent_used to percentage_used using cap, spent
+show "Spent:" with spent
+show "Remaining:" with remaining
+show "Used (%):" with percent_used

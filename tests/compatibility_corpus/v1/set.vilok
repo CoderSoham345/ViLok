@@ -1,0 +1,5 @@
+show "before"
+set items to an empty set of text
+add "one" to items
+add "one" to items
+show size of items

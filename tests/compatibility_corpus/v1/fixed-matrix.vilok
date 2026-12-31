@@ -1,0 +1,5 @@
+show "before"
+set left to matrix of 1 rows and 2 columns filled with 2
+set right to matrix of 2 rows and 1 columns filled with 3
+set product to left matrix multiplied by right matrix
+show cell 1, 1 of product

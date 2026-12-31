@@ -1,8 +1,10 @@
 # Desktop apps
 
-**Future proposal. None of this works today.** Version 1 scope (**decided**) is very simple windows with text, input boxes and buttons.
+**Proposed language syntax (not available in ViLok programs).** Version 1 scope (**decided**) is very simple windows with text, input boxes and buttons.
 
 [Headless prototype](headless-window-prototype.md): greeting and calculator behavior can be tested with synthetic events. This does not enable desktop syntax.
+
+The [interactive GUI framework preview](gui-framework-preview.md) builds a calculator and a greeter using the Rust model and a local browser renderer, without enabling window syntax.
 
 ## The idea in one paragraph
 

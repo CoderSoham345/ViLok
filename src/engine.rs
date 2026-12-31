@@ -3,15 +3,23 @@ mod dictionary;
 mod library;
 mod library_csv;
 mod library_json;
+#[cfg(feature = "candidate-markup-data")]
+mod library_markup;
 mod library_math;
+#[cfg(feature = "candidate-pattern-matching")]
+mod library_pattern;
 mod library_stats;
 mod library_text;
 mod library_text_extra;
 mod library_units;
+#[cfg(feature = "candidate-uri-utils")]
+mod library_uri;
 mod nested;
 mod parser;
 mod queue;
 mod set;
+/// Proposal-only scoped references and read-only rename plans over checked source.
+pub mod symbols;
 mod table;
 mod tuple;
 use crate::big_decimal_prototype::{BigDecimal, Limits as BigLimits};
@@ -193,7 +201,7 @@ enum Sign {
 enum Expression<'a> {
     Single(Term<'a>),
     LibraryCall(&'a str, Vec<Term<'a>>),
-    TypeOf(Kind),
+    TypeOf(Kind, Option<&'a str>),
     Chain(Sign, Vec<Expression<'a>>),
     BigFromText(Box<Expression<'a>>),
     BigChain(Sign, Vec<Expression<'a>>),
@@ -308,7 +316,7 @@ struct Comparison<'a> {
 }
 
 enum Condition<'a> {
-    Static(bool),
+    Static(bool, Option<&'a str>),
     Check(Comparison<'a>),
     Value(Term<'a>),
     In(Box<Expression<'a>>, &'a str),
@@ -363,7 +371,7 @@ enum Action<'a> {
     ListMap(&'a str, &'a str, &'a str),
     ListFilter(&'a str, &'a str, &'a str),
     ProcedureCall(&'a str, Vec<Expression<'a>>),
-    If(Condition<'a>, Program<'a>, Program<'a>),
+    If(Condition<'a>, Program<'a>, Program<'a>, Vec<&'a str>),
     Repeat(Expression<'a>, Program<'a>),
     RepeatWhile(Condition<'a>, Program<'a>),
     RepeatUntil(Condition<'a>, Program<'a>),
@@ -380,7 +388,7 @@ enum Action<'a> {
     Continue,
     GiveBack(Expression<'a>),
     /// `try` ... `otherwise` ... `end try`: skip a failed step and run the other block.
-    Try(Program<'a>, Program<'a>),
+    Try(Program<'a>, Program<'a>, Vec<&'a str>),
 }
 
 struct RecordEntry<'a> {
@@ -405,8 +413,6 @@ struct TaskDefinition<'a> {
     parameters: Vec<TaskParameter<'a>>,
     return_kind: Kind,
     body: Program<'a>,
-    return_value: Expression<'a>,
-    return_line: usize,
 }
 
 struct ProcedureDefinition<'a> {
@@ -692,7 +698,7 @@ impl Expression<'_> {
                 value_limit,
                 list_budget,
             )?)),
-            Self::TypeOf(kind) => Ok(Value::Text(Rc::from(kind_name_for_inspection(*kind)))),
+            Self::TypeOf(kind, _) => Ok(Value::Text(Rc::from(kind_name_for_inspection(*kind)))),
             Self::BigFromText(source) => {
                 let Value::Text(raw) = source.evaluate(values, value_limit, list_budget)? else {
                     unreachable!("checked text")
@@ -1754,7 +1760,7 @@ impl Condition<'_> {
         list_budget: &EvalBudget,
     ) -> Result<bool, Fault> {
         match self {
-            Self::Static(value) => Ok(*value),
+            Self::Static(value, _) => Ok(*value),
             Self::Check(comparison) => comparison.evaluate(values, value_limit, list_budget),
             Self::Value(term) => Ok(matches!(term.get(values), Value::Boolean(true))),
             Self::In(value, target) => {
@@ -1916,20 +1922,9 @@ impl<'a> Run<'a, '_> {
             if let BlockFlow::Return(value) = flow {
                 return Ok(value);
             }
-            self.count(task.return_line)?;
-            let completed = self.completed;
-            let value = task
-                .return_value
-                .evaluate(&self.values, self.value_limit, &self.list_budget)
-                .map_err(|fault| Fault {
-                    why: format!(
-                        "Line {}: {} Steps completed: {completed}.",
-                        task.return_line, fault.why
-                    ),
-                    skippable: fault.skippable,
-                })?;
-            self.completed += 1;
-            Ok(value)
+            Err(Fault::from(
+                "A checked returning task finished without giving back a value.",
+            ))
         });
         self.task_depth -= 1;
         self.task_frame = caller_task_frame;
@@ -2041,7 +2036,7 @@ impl<'a> Run<'a, '_> {
             skippable: fault.skippable,
         };
         match action {
-            Action::If(condition, yes, no) => {
+            Action::If(condition, yes, no, _) => {
                 let matched = condition
                     .evaluate(&self.values, self.value_limit, &self.list_budget)
                     .map_err(fail)?;
@@ -2144,16 +2139,17 @@ impl<'a> Run<'a, '_> {
         };
         match action {
             Action::ForEach(name, list_name, body) => {
-                let Some(Value::List(list)) = self.values.get(list_name) else {
-                    unreachable!("check requires a list here")
-                };
-                let list = Rc::clone(list);
+                let source = self
+                    .values
+                    .get(list_name)
+                    .expect("checked loop source")
+                    .clone();
                 enum VisitFlow {
                     Break,
                     Return(Value),
                     Fault(Fault),
                 }
-                let result = list.borrow().try_for_each(|item| {
+                let visit = |item: &ListElement| {
                     self.set_value(name, value_from_list_element(item.clone()))
                         .map_err(|why| VisitFlow::Fault(why.into()))?;
                     match self.block(body).map_err(VisitFlow::Fault)? {
@@ -2161,7 +2157,12 @@ impl<'a> Run<'a, '_> {
                         BlockFlow::Break => Err(VisitFlow::Break),
                         BlockFlow::Return(value) => Err(VisitFlow::Return(value)),
                     }
-                });
+                };
+                let result = match source {
+                    Value::List(list) => list.borrow().try_for_each(visit),
+                    Value::Fixed(array) => array.borrow().try_for_each(visit),
+                    _ => unreachable!("check requires a list or fixed array here"),
+                };
                 self.values.remove(name);
                 match result {
                     Ok(()) => {}
@@ -2278,7 +2279,7 @@ impl<'a> Run<'a, '_> {
         _completed: usize,
     ) -> Result<BlockFlow, Fault> {
         match action {
-            Action::Try(body, handler) => match self.block(body) {
+            Action::Try(body, handler, _) => match self.block(body) {
                 Ok(BlockFlow::Normal) => {}
                 Ok(flow @ BlockFlow::Return(_)) => return Ok(flow),
                 Ok(flow) => return Ok(flow),
@@ -2444,20 +2445,9 @@ impl<'a> Run<'a, '_> {
                     if let BlockFlow::Return(value) = flow {
                         return Ok(value);
                     }
-                    self.count(task.return_line)?;
-                    let completed = self.completed;
-                    let value = task
-                        .return_value
-                        .evaluate(&self.values, self.value_limit, &self.list_budget)
-                        .map_err(|fault| Fault {
-                            why: format!(
-                                "Line {}: {} Steps completed: {completed}.",
-                                task.return_line, fault.why
-                            ),
-                            skippable: fault.skippable,
-                        })?;
-                    self.completed += 1;
-                    Ok(value)
+                    Err(Fault::from(
+                        "A checked returning task finished without giving back a value.",
+                    ))
                 });
                 self.task_depth -= 1;
                 self.task_frame = caller_task_frame;
@@ -3021,7 +3011,39 @@ pub fn check(source: &str) -> Result<Program<'_>, String> {
 /// The length check runs before parsing, so an oversized source never runs.
 pub fn check_with_budgets<'a>(source: &'a str, budgets: &Budgets) -> Result<Program<'a>, String> {
     budget::validate_source_len(source.len(), budgets)?;
-    parser::check(source)
+    parser::check_project(source, &[])
+}
+
+/// Maximum additional task files accepted by the explicit host composition API.
+pub const MAX_PROJECT_TASK_FILES: usize = 64;
+
+/// Check one entry program together with task-only sources chosen by the host.
+///
+/// This is an in-memory composition API, not a file or import capability. No
+/// paths are read, no source selects other sources, and the existing task,
+/// kind and execution rules still apply once to the combined program. Error
+/// line numbers count the entry source followed by each task source in order.
+/// The same total source budget applies to all files, including BOMs.
+pub fn check_project_with_budgets<'a>(
+    source: &'a str,
+    task_sources: &[&'a str],
+    budgets: &Budgets,
+) -> Result<Program<'a>, String> {
+    if task_sources.len() > MAX_PROJECT_TASK_FILES {
+        return Err(format!(
+            "Choose at most {MAX_PROJECT_TASK_FILES} task files. No steps ran."
+        ));
+    }
+    let mut remaining = budgets.source_bytes;
+    for part in std::iter::once(source).chain(task_sources.iter().copied()) {
+        remaining = remaining.checked_sub(part.len()).ok_or_else(|| {
+            budget::SourceError::TooLarge {
+                limit: budgets.source_bytes,
+            }
+            .to_string()
+        })?;
+    }
+    parser::check_project(source, task_sources)
 }
 
 impl<'a> Program<'a> {

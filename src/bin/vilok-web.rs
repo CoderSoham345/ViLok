@@ -7,6 +7,8 @@ use vilok::web::site;
 use vilok::web::verify;
 
 const USAGE: &str = "Commands:
+  gui-preview-build  Build the experimental local calculator (not ViLok syntax)
+  gui-preview-serve  Serve the GUI preview on loopback (PORT env, default 4175)
   playground-build   Assemble playground/dist/
   playground-test    Verify playground/dist/ artifacts
   playground-serve   Serve playground/dist/ on 127.0.0.1 (PORT env, default 4173)
@@ -26,7 +28,7 @@ fn run_checked(command: &mut Command, task: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn build_browser_ui(root: &Path) -> Result<PathBuf, String> {
+fn build_browser_ui(root: &Path, gui_preview: bool) -> Result<PathBuf, String> {
     let bindgen = env::var_os("WASM_BINDGEN").unwrap_or_else(|| "wasm-bindgen".into());
     let version = Command::new(&bindgen).arg("--version").output().map_err(|_| {
         format!("Install wasm-bindgen-cli {BINDGEN_VERSION} (cargo install wasm-bindgen-cli --version {BINDGEN_VERSION} --locked) or set WASM_BINDGEN to the pinned CLI.")
@@ -41,7 +43,11 @@ fn build_browser_ui(root: &Path) -> Result<PathBuf, String> {
     }
     let manifest = root.join("web-ui/Cargo.toml");
     let target = root.join("web-ui/target");
-    let bundle = root.join("target/web-ui-bindings");
+    let bundle = root.join(if gui_preview {
+        "target/gui-preview"
+    } else {
+        "target/web-ui-bindings"
+    });
     run_checked(
         Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .args([
@@ -53,6 +59,11 @@ fn build_browser_ui(root: &Path) -> Result<PathBuf, String> {
                 "--manifest-path",
             ])
             .arg(manifest)
+            .args(if gui_preview {
+                vec!["--features", "gui-preview"]
+            } else {
+                vec![]
+            })
             .arg("--target-dir")
             .arg(&target),
         "Rust browser UI build",
@@ -96,8 +107,25 @@ fn run() -> Result<(), String> {
     let root = site::default_root();
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("gui-preview-build") => {
+            let dest = build_browser_ui(&root, true)?;
+            std::fs::copy(
+                root.join("docs/design/gui-preview.html"),
+                dest.join("index.html"),
+            )
+            .map_err(|e| format!("Could not copy GUI preview: {e}"))?;
+            println!(
+                "Built calculator preview. Run cargo run --bin vilok-web -- gui-preview-serve."
+            );
+            Ok(())
+        }
+        Some("gui-preview-serve") => server::serve(
+            &root.join("target/gui-preview"),
+            port_from_env(4175)?,
+            false,
+        ),
         Some("playground-build") => {
-            let wasm = build_browser_ui(&root)?;
+            let wasm = build_browser_ui(&root, false)?;
             let stats =
                 site::build_playground(&root, &root.join("playground").join("dist"), &wasm)?;
             println!(
@@ -117,7 +145,7 @@ fn run() -> Result<(), String> {
         }
         Some("website-build") => {
             let dist = root.join("website").join("dist");
-            let wasm = build_browser_ui(&root)?;
+            let wasm = build_browser_ui(&root, false)?;
             let stats = site::build_site(&root, &dist, Some(&wasm))?;
             println!(
                 "Built website/dist/ ({} routes, {} bytes total, playground WASM included: {})",

@@ -1,0 +1,7 @@
+show "before"
+set numbers to array of 2 numbers filled with 2.5
+set total to 0
+for each value in numbers
+    set total to total + value
+end for
+show total
