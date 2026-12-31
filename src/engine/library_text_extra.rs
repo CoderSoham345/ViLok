@@ -23,6 +23,11 @@ pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
         "text.replace" => (vec![Text, Text, Text], Text),
         "text.split" => (vec![Text, Text], texts),
         "text.join" => (vec![texts, Text], Text),
+        // Catalog 1.2.0: new meaning, no matching core wording.
+        "text.trim_start" | "text.trim_end" => (vec![Text], Text),
+        "text.remove_prefix" | "text.remove_suffix" => (vec![Text, Text], Text),
+        "text.find_last" => (vec![Text, Text], Number),
+        "text.is_number" => (vec![Text], Kind::Boolean),
         _ => return None,
     })
 }
@@ -55,6 +60,13 @@ fn reserve(bytes: usize, limit: usize, budget: &EvalBudget) -> Result<String, Fa
     out.try_reserve_exact(bytes)
         .map_err(|_| Fault::from("Could not reserve the text result."))?;
     Ok(out)
+}
+
+/// A size-checked copy of part of the input.
+fn copy(part: &str, limit: usize, budget: &EvalBudget) -> Result<Value, Fault> {
+    let mut out = reserve(part.len(), limit, budget)?;
+    out.push_str(part);
+    Ok(Value::Text(out.into()))
 }
 
 fn needle<'v>(value: &'v Value, what: &str) -> Result<&'v str, Fault> {
@@ -164,6 +176,29 @@ pub(super) fn call(
             out.push_str(rest);
             Ok(Value::Text(out.into()))
         }
+        "text.trim_start" => copy(source.trim_start(), limit, budget),
+        "text.trim_end" => copy(source.trim_end(), limit, budget),
+        "text.remove_prefix" => {
+            let prefix = text(&args[1])?;
+            copy(source.strip_prefix(prefix).unwrap_or(source), limit, budget)
+        }
+        "text.remove_suffix" => {
+            let suffix = text(&args[1])?;
+            copy(source.strip_suffix(suffix).unwrap_or(source), limit, budget)
+        }
+        "text.find_last" => {
+            let find = needle(&args[1], "find")?;
+            charge(budget, source.len().saturating_add(find.len()))?;
+            let position = source
+                .rfind(find)
+                .map_or(0, |offset| source[..offset].chars().count() + 1);
+            Ok(Value::Number(Decimal::from(
+                i64::try_from(position).map_err(|_| Fault::from("The text size is too large."))?,
+            )))
+        }
+        // The same rule `number from` and `ask for a number` use: surrounding
+        // spaces are ignored, and the rest must be one exact ViLok number.
+        "text.is_number" => Ok(Value::Boolean(Decimal::parse(source.trim()).is_ok())),
         "text.split" => {
             let separator = needle(&args[1], "split at")?;
             charge(budget, source.len().saturating_add(separator.len()))?;
@@ -322,5 +357,83 @@ mod tests {
         let single = run("text.split", vec![s(""), s(",")]).unwrap();
         assert_eq!(texts(&single), [""]);
         assert_eq!(run("text.join", vec![single, s("-")]).unwrap(), s(""));
+    }
+
+    #[test]
+    fn one_sided_trims_and_exact_affix_removal() {
+        assert_eq!(
+            run("text.trim_start", vec![s("  a b \t")]).unwrap(),
+            s("a b \t")
+        );
+        assert_eq!(
+            run("text.trim_end", vec![s("\u{3000}a b  ")]).unwrap(),
+            s("\u{3000}a b")
+        );
+        assert_eq!(run("text.trim_start", vec![s("")]).unwrap(), s(""));
+        assert_eq!(
+            run("text.remove_prefix", vec![s("INV-0042"), s("INV-")]).unwrap(),
+            s("0042")
+        );
+        // Removes one exact copy only, and leaves text alone when absent.
+        assert_eq!(
+            run("text.remove_prefix", vec![s("aaab"), s("a")]).unwrap(),
+            s("aab")
+        );
+        assert_eq!(
+            run("text.remove_prefix", vec![s("Inv-1"), s("inv-")]).unwrap(),
+            s("Inv-1")
+        );
+        assert_eq!(
+            run("text.remove_suffix", vec![s("report.csv"), s(".csv")]).unwrap(),
+            s("report")
+        );
+        assert_eq!(
+            run("text.remove_suffix", vec![s("ab"), s("")]).unwrap(),
+            s("ab")
+        );
+        assert_eq!(
+            run("text.remove_suffix", vec![s("চার"), s("র")]).unwrap(),
+            s("চা")
+        );
+    }
+
+    #[test]
+    fn find_last_counts_unicode_positions_from_one() {
+        assert_eq!(
+            run("text.find_last", vec![s("a/b/c"), s("/")]).unwrap(),
+            n(4)
+        );
+        assert_eq!(run("text.find_last", vec![s("চাচা"), s("চা")]).unwrap(), n(3));
+        assert_eq!(run("text.find_last", vec![s("abc"), s("x")]).unwrap(), n(0));
+        assert_eq!(
+            run("text.find_last", vec![s("aaa"), s("aa")]).unwrap(),
+            n(2)
+        );
+        assert!(
+            run("text.find_last", vec![s("a"), s("")])
+                .unwrap_err()
+                .skippable
+        );
+    }
+
+    #[test]
+    fn is_number_matches_the_number_answer_rule() {
+        let yes = Value::Boolean(true);
+        let no = Value::Boolean(false);
+        for good in ["12", " -3.50 ", "0", "0.1"] {
+            assert_eq!(run("text.is_number", vec![s(good)]).unwrap(), yes, "{good}");
+        }
+        for bad in [
+            "",
+            "  ",
+            "12a",
+            "1,000",
+            "1e3",
+            "abc",
+            "--1",
+            "99999999999999999999999999999999999999999",
+        ] {
+            assert_eq!(run("text.is_number", vec![s(bad)]).unwrap(), no, "{bad}");
+        }
     }
 }

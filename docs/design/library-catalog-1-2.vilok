@@ -1,0 +1,42 @@
+note Catalog 1.2.0: thirteen new library calls, on in every build with the pure library enabled.
+note Run with: cargo run -- run docs/design/library-catalog-1-2.vilok
+set raw to "   INV-0042.csv   "
+set left_clean to library text.trim_start using raw
+show left_clean with "|"
+set clean to library text.trim_end using left_clean
+show clean
+set no_prefix to library text.remove_prefix using clean, "INV-"
+set code to library text.remove_suffix using no_prefix, ".csv"
+show code
+set last_slash to library text.find_last using "reports/2027/january.csv", "/"
+show last_slash
+set looks_numeric to library text.is_number using " 12.50 "
+show looks_numeric
+set bad_answer to library text.is_number using "12 taka"
+show bad_answer
+
+set scores to list of 2, 4, 4, 4, 5, 5, 7, 9
+set spread to library stats.standard_deviation using scores, 2
+show spread
+set sample_spread to library stats.sample_standard_deviation using scores, 4
+show sample_spread
+set marks to list of 80, 90, 70
+set weights to list of 1, 2, 1
+set course_mark to library stats.weighted_mean using marks, weights
+show course_mark
+
+set sales to list of 10, 20, 30, 40
+set running to library stats.cumulative_sums using sales
+show running
+set pairs to library stats.sliding_sums using sales, 2
+show pairs
+set smooth to library stats.moving_averages using sales, 3
+show smooth
+
+set change to library math.percent_change using 80, 100
+show change
+try
+    set nothing_yet to library math.percent_change using 0, 5
+otherwise
+    show "no change from zero"
+end try

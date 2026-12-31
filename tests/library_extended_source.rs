@@ -56,7 +56,7 @@ fn example_matches_natively_and_in_the_playground_or_is_rejected() {
         assert!(!web.ok);
         assert!(web.output.is_empty());
         if cfg!(feature = "candidate-library") {
-            assert!(web.message.contains("catalog 1.1.0"), "{}", web.message);
+            assert!(web.message.contains("catalog 1.2.0"), "{}", web.message);
         }
     }
 }
