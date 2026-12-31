@@ -202,3 +202,40 @@ fn cli_stops_before_evaluating_if_total_project_source_exceeds_budget() {
     assert!(out.stdout.is_empty());
     assert!(message(&out).contains("Combined source budget: 1 MiB"));
 }
+
+#[test]
+fn cli_multi_file_entry_must_be_a_regular_file_before_source_read() {
+    let mut fixture = Fixture::new();
+    fixture.write("helper.vilok", "note helper");
+    let entry = fixture.root.join("entry.vilok");
+    fs::create_dir(&entry).unwrap();
+    let out = fixture.cli("run", &["--tasks", "helper.vilok"]);
+    fs::remove_dir(&entry).unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(
+        message(&out).contains("entry program must be a regular file"),
+        "{}",
+        message(&out)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_multi_file_entry_cannot_resolve_outside_project_folder() {
+    let mut project = Fixture::new();
+    let mut other = Fixture::new();
+    project.write("helper.vilok", "note helper");
+    other.write("outside.vilok", "show 9");
+    let entry = project.root.join("entry.vilok");
+    std::os::unix::fs::symlink(other.root.join("outside.vilok"), &entry).unwrap();
+    project.files.push(entry);
+    let out = project.cli("run", &["--tasks", "helper.vilok"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(
+        message(&out).contains("inside its project folder"),
+        "{}",
+        message(&out)
+    );
+}

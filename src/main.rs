@@ -194,8 +194,8 @@ fn project_input(
         task_paths.push(path);
     }
 
-    let entry_text = read_source(&entry, budgets)?;
     if task_paths.is_empty() {
+        let entry_text = read_source(&entry, budgets)?;
         return Ok(ProjectInput {
             entry: SourceFile {
                 path: entry,
@@ -203,6 +203,10 @@ fn project_input(
             },
             tasks: Vec::new(),
         });
+    }
+
+    if entry.extension().is_none_or(|ext| ext != "vilok") {
+        return Err("Choose a program file ending in .vilok.".into());
     }
 
     // Paths come solely from trusted command-line arguments: a script cannot
@@ -215,9 +219,12 @@ fn project_input(
     let root =
         fs::canonicalize(parent).map_err(|_| "Could not locate the entry program's folder.")?;
     let entry_path = fs::canonicalize(&entry).map_err(|_| "Could not locate the entry program.")?;
-    if !entry_path.starts_with(&root) {
-        return Err("The entry program must resolve inside its project folder.".into());
+    if !entry_path.starts_with(&root)
+        || !fs::metadata(&entry_path).is_ok_and(|metadata| metadata.is_file())
+    {
+        return Err("The entry program must be a regular file inside its project folder.".into());
     }
+    let entry_text = read_source(&entry_path, budgets)?;
     let mut seen = HashSet::from([entry_path]);
     let mut remaining = budgets.source_bytes - entry_text.len();
     let mut tasks = Vec::new();
