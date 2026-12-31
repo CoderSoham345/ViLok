@@ -303,15 +303,15 @@ fn run_vilok_bridge_validates_source_kinds_and_supports_numeric_and_text_apps() 
         Ok(&Value::Number(Decimal::parse("0.3").unwrap()))
     );
 
-    // 5. Reusable text bridge runs an approved ViLok text program
-    const TEXT_SRC: &str = "ask for text as who\nshow \"Hi,\" with who\n";
+    // 5. Reusable text bridge preserves colons, leading/trailing whitespace, and empty text verbatim
+    const ECHO_TEXT_SRC: &str = "ask for text as entry\nshow \"---VILOK-RESULT---\"\nshow entry\n";
     let text_specs = [
-        spec(1, "Name", Kind::TextBox),
+        spec(1, "Note", Kind::TextBox),
         spec(
             2,
-            "Greet",
+            "Save",
             Kind::Button(Action::RunVilok {
-                source: TEXT_SRC,
+                source: ECHO_TEXT_SRC,
                 mode: None,
                 inputs: &ONE_INPUT,
                 output: Id(3),
@@ -320,7 +320,88 @@ fn run_vilok_bridge_validates_source_kinds_and_supports_numeric_and_text_apps() 
         spec(3, "Output", Kind::TextOutput),
     ];
     let mut text_win = Window::new(&text_specs).unwrap();
-    text_win.dispatch(Event::Edit(Id(1), "Lumen")).unwrap();
-    text_win.dispatch(Event::Activate(Id(2))).unwrap();
-    assert_eq!(text_win.value(Id(3)), Ok(&Value::Text("Hi, Lumen".into())));
+    for sample in [
+        "Meeting: 10:30",
+        "  Meeting: 10:30  ",
+        "   leading and trailing   ",
+        "",
+        "prefix: middle: suffix",
+    ] {
+        text_win.dispatch(Event::Edit(Id(1), sample)).unwrap();
+        text_win.dispatch(Event::Activate(Id(2))).unwrap();
+        assert_eq!(
+            text_win.value(Id(3)),
+            Ok(&Value::Text(sample.to_owned())),
+            "exact text must survive unchanged for {sample:?}"
+        );
+    }
+
+    // 6. Numeric output validates the entire payload after the result boundary
+    //    (never accepting arbitrary trailing numeric tokens) and preserves prior output on error
+    const GOOD_NUM_SRC: &str = "show \"---VILOK-RESULT---\"\nshow 42\n";
+    const BAD_TOKEN_SRC: &str = "show \"---VILOK-RESULT---\"\nshow \"approx 99\"\n";
+    const MISSING_BOUNDARY_SRC: &str = "show 99\n";
+    const MULTILINE_NUM_SRC: &str = "show \"---VILOK-RESULT---\"\nshow 1\nshow 2\n";
+    static NO_INPUTS: [Id; 0] = [];
+    let strict_specs = [
+        spec(
+            1,
+            "Good",
+            Kind::Button(Action::RunVilok {
+                source: GOOD_NUM_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(
+            2,
+            "Bad token",
+            Kind::Button(Action::RunVilok {
+                source: BAD_TOKEN_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(
+            3,
+            "No boundary",
+            Kind::Button(Action::RunVilok {
+                source: MISSING_BOUNDARY_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(
+            4,
+            "Multiline",
+            Kind::Button(Action::RunVilok {
+                source: MULTILINE_NUM_SRC,
+                mode: None,
+                inputs: &NO_INPUTS,
+                output: Id(5),
+            }),
+        ),
+        spec(5, "Result", Kind::NumberOutput),
+    ];
+    let mut strict_win = Window::new(&strict_specs).unwrap();
+    strict_win.dispatch(Event::Activate(Id(1))).unwrap();
+    assert_eq!(
+        strict_win.value(Id(5)),
+        Ok(&Value::Number(Decimal::from(42i64)))
+    );
+    for bad_btn in [Id(2), Id(3), Id(4)] {
+        assert_eq!(
+            strict_win.dispatch(Event::Activate(bad_btn)),
+            Err(Error::Arithmetic),
+            "invalid numeric output must fail for {bad_btn:?}"
+        );
+        assert_eq!(
+            strict_win.value(Id(5)),
+            Ok(&Value::Number(Decimal::from(42i64))),
+            "prior numeric output must be preserved after {bad_btn:?}"
+        );
+    }
 }

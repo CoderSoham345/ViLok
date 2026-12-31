@@ -4,6 +4,7 @@ note Input line 2: numeric value to convert.
 ask for a number as direction
 ask for a number as amount
 set converted to convert_value using direction, amount
+show "---VILOK-RESULT---"
 show round converted to 2 places
 
 task convert_value using direction as number, amount as number

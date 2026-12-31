@@ -6,6 +6,7 @@ ask for a number as operation
 ask for a number as left
 ask for a number as right
 set answer to compute using operation, left, right
+show "---VILOK-RESULT---"
 show answer
 
 task compute using operation as number, left as number, right as number

@@ -124,11 +124,12 @@ fn calculator_gui_and_cli_parity_including_negatives_and_overflow() {
         calc_program
             .run(&mut cli_in, &mut cli_out)
             .expect("CLI calculator run succeeds");
-        let cli_rendered = String::from_utf8(cli_out)
+        let cli_raw = String::from_utf8(cli_out).unwrap();
+        let cli_rendered = cli_raw
+            .split("---VILOK-RESULT---")
+            .nth(1)
             .unwrap()
-            .split_whitespace()
-            .last()
-            .unwrap()
+            .trim()
             .to_owned();
         assert_eq!(cli_rendered, expected);
 
@@ -330,11 +331,12 @@ fn unit_converter_gui_and_cli_parity_all_four_directions_negatives_and_overflow(
         app_program
             .run(&mut cli_in, &mut cli_out)
             .expect("CLI run succeeds");
-        let cli_rendered = String::from_utf8(cli_out)
+        let cli_raw = String::from_utf8(cli_out).unwrap();
+        let cli_rendered = cli_raw
+            .split("---VILOK-RESULT---")
+            .nth(1)
             .unwrap()
-            .split_whitespace()
-            .last()
-            .unwrap()
+            .trim()
             .to_owned();
         assert_eq!(
             cli_rendered, expected,

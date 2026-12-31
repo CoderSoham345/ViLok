@@ -5,6 +5,9 @@ use vilok::{budget::Budgets, decimal::Decimal, engine};
 pub const MAX_CONTROLS: usize = 32;
 pub const MAX_TEXT_BYTES: usize = 512;
 pub const MAX_BINDING_INPUTS: usize = 8;
+/// Explicit stdout marker separating `ask` prompts from the single result
+/// payload emitted by a ViLok program bound via `Action::RunVilok`.
+pub const RESULT_MARKER: &str = "---VILOK-RESULT---";
 // One pass over controls, plus a fixed-size handler. Reset on each event.
 const EVENT_STEPS: usize = MAX_CONTROLS + 8;
 
@@ -375,20 +378,18 @@ impl Window {
                     .run_with_budgets(&mut reader, &mut stdout, &budgets)
                     .map_err(|_| Error::Arithmetic)?;
                 let text = String::from_utf8(stdout).map_err(|_| Error::Arithmetic)?;
+                let payload = extract_vilok_result(&text)?;
                 let out_kind = self.controls[self.index(output)?].kind;
                 let value = match out_kind {
                     Kind::NumberOutput => {
-                        let token = text.split_whitespace().last().ok_or(Error::Arithmetic)?;
-                        let result = Decimal::parse(token).map_err(|_| Error::Arithmetic)?;
+                        let result = Decimal::parse(payload).map_err(|_| Error::Arithmetic)?;
                         Value::Number(result)
                     }
                     Kind::TextOutput => {
-                        let line = text.lines().last().unwrap_or("").trim();
-                        let stripped = line.rsplit(": ").next().unwrap_or(line).trim();
-                        if stripped.len() > MAX_TEXT_BYTES {
+                        if payload.len() > MAX_TEXT_BYTES {
                             return Err(Error::TextTooLong);
                         }
-                        Value::Text(stripped.to_owned())
+                        Value::Text(payload.to_owned())
                     }
                     _ => return Err(Error::WrongKind(output)),
                 };
@@ -404,6 +405,28 @@ impl Window {
 fn charge(steps: &mut usize, cost: usize) -> Result<(), Error> {
     *steps = steps.checked_sub(cost).ok_or(Error::Budget)?;
     Ok(())
+}
+
+/// Extracts the exact result payload emitted after [`RESULT_MARKER`], stripping
+/// only the single trailing newline written by `show` (preserving colons,
+/// leading/trailing whitespace, and empty strings verbatim).
+fn extract_vilok_result(stdout: &str) -> Result<&str, Error> {
+    let crlf = "---VILOK-RESULT---\r\n";
+    let lf = "---VILOK-RESULT---\n";
+    let (pos, len) = if let Some(pos) = stdout.find(crlf) {
+        (pos, crlf.len())
+    } else if let Some(pos) = stdout.find(lf) {
+        (pos, lf.len())
+    } else {
+        return Err(Error::Arithmetic);
+    };
+    let rest = &stdout[pos + len..];
+    if rest.contains(RESULT_MARKER) {
+        return Err(Error::Arithmetic);
+    }
+    rest.strip_suffix("\r\n")
+        .or_else(|| rest.strip_suffix('\n'))
+        .ok_or(Error::Arithmetic)
 }
 
 #[cfg(test)]
