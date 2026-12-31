@@ -833,6 +833,45 @@ mod tests {
     }
 
     #[test]
+    fn tighter_limits_after_any_changes_agree_with_a_full_scan() {
+        let mut state = 7u32;
+        let mut random = |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as usize % below
+        };
+        let (mut skipped, mut refused) = (0, 0);
+        for _ in 0..200 {
+            let mut table = text_table(&["tea"]);
+            for _ in 0..30 {
+                let cell = Cell::Text("x".repeat(random(12)));
+                let row = random(table.row_count().max(1)) + 1;
+                match random(5) {
+                    0 | 1 => table.add_row(vec![cell], TableBudget::default()).unwrap(),
+                    2 | 3 if table.row_count() > 0 => table
+                        .update_cell(row, "item", cell, TableBudget::default())
+                        .unwrap(),
+                    _ if table.row_count() > 0 => drop(table.delete_row(row).unwrap()),
+                    _ => {}
+                }
+                let budget = TableBudget {
+                    max_rows: random(16),
+                    max_cell_bytes: random(14),
+                    max_bytes: random(120),
+                    ..Default::default()
+                };
+                let (mut quick, mut full) = (0, 0);
+                let answer = table.retained_size(budget, &mut quick);
+                assert_eq!(answer, table.validate_budget(budget, &mut full));
+                skipped += usize::from(quick < full);
+                refused += usize::from(answer.is_err());
+            }
+        }
+        assert!(skipped > 100 && refused > 100); // both paths were taken
+    }
+
+    #[test]
     fn work_is_spent_on_new_rows_and_not_on_checked_ones() {
         let mut table = text_table(&["coffee"; 100]);
         let mut work = 0;

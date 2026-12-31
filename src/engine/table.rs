@@ -11,6 +11,8 @@ pub(super) struct Table {
     _schema_claim: StorageClaim,
     rows: Vec<(StorageClaim, usize)>,
     bytes: usize,
+    /// Rows the row lists can hold before they move, on a machine that doubles them.
+    room: usize,
     limits: model::TableBudget,
 }
 
@@ -119,6 +121,7 @@ impl Table {
             _schema_claim: schema_claim,
             rows: Vec::new(),
             bytes,
+            room: 0,
             limits,
         })
     }
@@ -208,6 +211,8 @@ impl Table {
         Ok(Self {
             model,
             _schema_claim: schema_claim,
+            // Imported lists are exactly full, so the next row moves them.
+            room: rows.len(),
             rows,
             bytes,
             limits: model::TableBudget::default(),
@@ -265,16 +270,15 @@ impl Table {
         Ok(bytes)
     }
 
-    // Adding a row checks and copies only that row. Now and then the two row lists also
-    // move to a larger allocation. When that happens depends on the platform, so it is
-    // charged at each power of two: the same total on every machine, and never less than
-    // the moves of lists that at least double.
+    // Adding a row checks and copies only that row. When the two row lists are full, they
+    // also move to an allocation twice as large. The real moment depends on the platform,
+    // so `room` models it: the charge is the same on every machine, and covers every move
+    // of lists that at least double. Removing a row keeps the room, as the lists do.
     fn growth_work(&self) -> usize {
-        let rows = self.rows.len();
-        if rows >= 4 && rows.is_power_of_two() {
-            rows.saturating_mul(2)
-        } else {
+        if self.rows.len() < self.room {
             0
+        } else {
+            self.rows.len().saturating_mul(2)
         }
     }
 
@@ -319,6 +323,9 @@ impl Table {
         self.model
             .add_row(cells, self.limits)
             .map_err(|_| Fault::from("The checked table row could not be stored."))?;
+        if self.rows.len() >= self.room {
+            self.room = self.room.saturating_mul(2).max(4);
+        }
         self.rows.push((claim, bytes));
         self.bytes = next;
         Ok(())
@@ -538,6 +545,129 @@ mod tests {
                 let done = table.update(number(1), "x", text("abc"), &budget);
                 assert_eq!(done.is_ok(), fits);
             }
+        }
+    }
+
+    #[test]
+    fn removing_and_adding_at_a_growth_point_charges_the_move_once() {
+        let budget = RunBudget::new();
+        let mut table = Table::new(&[("x", Kind::Text)], &budget).unwrap();
+        for _ in 0..8 {
+            table.add(vec![text("y")], &budget).unwrap();
+        }
+        let steps = |table: &mut Table| {
+            let before = budget.steps();
+            table.add(vec![text("y")], &budget).unwrap();
+            budget.steps() - before
+        };
+        assert_eq!(steps(&mut table), 3 + 2 * 8); // full at eight rows, so the lists move
+        for _ in 0..5 {
+            table.remove(number(9), &budget).unwrap();
+            assert_eq!(steps(&mut table), 3); // they kept their room
+        }
+    }
+
+    #[test]
+    fn the_first_row_after_an_import_pays_for_the_move() {
+        let budget = RunBudget::new();
+        let schema = vec![model::Column {
+            name: "x".into(),
+            kind: model::ColumnKind::Text,
+        }];
+        let mut parsed = model::Table::empty(schema, Default::default()).unwrap();
+        for _ in 0..5 {
+            parsed
+                .add_row(vec![model::Cell::Text("y".into())], Default::default())
+                .unwrap();
+        }
+        let mut table = Table::from_csv_model(parsed, &budget, &mut 0, 1_000).unwrap();
+        for expected in [3 + 2 * 5, 3, 3, 3, 3, 3 + 2 * 10] {
+            let before = budget.steps();
+            table.add(vec![text("y")], &budget).unwrap();
+            assert_eq!(budget.steps() - before, expected);
+        }
+    }
+
+    /// A small fixed generator, so every platform runs the same sequence.
+    fn next_random(state: &mut u32) -> usize {
+        *state ^= *state << 13;
+        *state ^= *state >> 17;
+        *state ^= *state << 5;
+        *state as usize
+    }
+
+    #[test]
+    fn random_changes_keep_steps_and_storage_in_agreement_with_the_rows() {
+        for seed in 1..=40u32 {
+            let mut state = seed;
+            // Odd seeds run out of storage or steps, so refusals are covered too.
+            let budget = RunBudget::with_limits(if seed % 2 == 1 {
+                RunLimits {
+                    max_live_elements: 60,
+                    max_live_text_bytes: 90,
+                    max_iterations: 6_000,
+                }
+            } else {
+                RunLimits::default()
+            });
+            let mut table = Table::new(&[("a", Kind::Text), ("bc", Kind::Text)], &budget).unwrap();
+            let mut rows: Vec<[String; 2]> = Vec::new();
+            let mut moved = 0;
+            let mut growth = 0;
+            for _ in 0..600 {
+                let before = budget.steps();
+                let word = "é".repeat(next_random(&mut state) % 9);
+                let choice = next_random(&mut state) % 8;
+                let place = next_random(&mut state) % rows.len().max(1);
+                let capacity = table.rows.capacity();
+                let full = rows.len() == table.room;
+                let (done, cost) = if choice < 3 || rows.is_empty() {
+                    let move_cost = if full { 2 * rows.len() } else { 0 };
+                    let done = table.add(vec![text(&word), text("z")], &budget).is_ok();
+                    if done {
+                        if table.rows.capacity() != capacity {
+                            moved += 2 * rows.len();
+                        }
+                        growth += move_cost;
+                        rows.push([word.clone(), "z".into()]);
+                    }
+                    (done, move_cost + word.len() + 1 + 2 + 1)
+                } else if choice < 6 {
+                    let old = rows[place][1].len();
+                    let at = number(place as i64 + 1);
+                    let done = table.update(at, "bc", text(&word), &budget).is_ok();
+                    if done {
+                        rows[place][1].clone_from(&word);
+                    }
+                    (done, 3 + 2 + 2 + old + word.len() + 1)
+                } else {
+                    let done = table.remove(number(place as i64 + 1), &budget).is_ok();
+                    let cost = rows.len() - place - 1 + 2;
+                    if done {
+                        rows.remove(place);
+                    }
+                    (done, cost)
+                };
+                let spent = budget.steps() - before;
+                // A refused change costs nothing, or its work when storage refused it.
+                assert!(spent == cost || (!done && spent == 0), "seed {seed}");
+                let bytes: usize = rows.iter().flatten().map(String::len).sum();
+                assert_eq!(budget.live_elements(), 2 + 3 * rows.len(), "seed {seed}");
+                assert_eq!(budget.live_text_bytes(), 3 + bytes, "seed {seed}");
+                assert_eq!(table.row_count(), rows.len(), "seed {seed}");
+                assert_eq!(table.bytes, 3 + bytes, "seed {seed}");
+                assert!(growth >= moved, "seed {seed}");
+            }
+            for (i, row) in rows.iter().enumerate() {
+                let cells = table.model.rows()[i].iter();
+                assert!(
+                    cells
+                        .zip(row)
+                        .all(|(cell, word)| *cell == model::Cell::Text(word.clone()))
+                );
+            }
+            drop(table);
+            assert_eq!((budget.live_elements(), budget.live_text_bytes()), (0, 0));
         }
     }
 
