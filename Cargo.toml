@@ -34,3 +34,7 @@ candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "
 # wording (stats.sum, math.square_root, text.split and so on) until Sajid
 # decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]
+
+# Experimental local graph analysis. Calls operate on supplied number lists
+# and typed edge tables; this source surface is not enabled by default.
+candidate-graph-library = ["candidate-library"]
