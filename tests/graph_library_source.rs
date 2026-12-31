@@ -176,10 +176,43 @@ end try"#;
         ));
     }
     input.push_str("show \"finished\"");
+    let mut output = Vec::new();
+    let error = check(&input)
+        .unwrap()
+        .run(&mut &b""[..], &mut output)
+        .expect_err("cumulative calls across the repeated network.vertex_count calls should exhaust the run's shared list-step budget");
     assert!(
-        check(&input)
-            .unwrap()
-            .run(&mut &b""[..], &mut Vec::new())
-            .is_err()
+        error.contains("list steps"),
+        "expected the run's list-step budget-exhaustion diagnostic, got: {error}"
     );
+    assert!(
+        output.is_empty(),
+        "expected no output once the budget was exhausted partway through the repeated calls, got: {:?}",
+        String::from_utf8_lossy(&output)
+    );
+}
+
+#[cfg(feature = "candidate-graph-library")]
+#[test]
+fn weak_component_query_crosses_self_loop_and_reverse_edge() {
+    // network.component_count/component_members compute weak (undirected)
+    // connectivity even on a directed graph: a self-loop (source == target)
+    // contributes no cross-vertex adjacency, and an explicit reverse edge
+    // pair (1 -> 2 and 2 -> 1, two distinct directed arcs, not a duplicate)
+    // must still merge 1 and 2 into one weak component. Vertex 3 stays its
+    // own component. Sizes here are ordinary and well within the supported
+    // MAX_VERTICES/MAX_EDGES bounds.
+    let source = r#"set locations to list of 1, 2, 3
+set roads to table
+column source as number
+column target as number
+column weight as number
+end table
+add row 1, 1, 0 to roads
+add row 1, 2, 1 to roads
+add row 2, 1, 1 to roads
+show library network.component_count using locations, roads, yes
+show library network.component_members using locations, roads, yes, 1
+show library network.component_members using locations, roads, yes, 3"#;
+    assert_eq!(execute(source).unwrap(), b"2\n1, 2\n3\n".to_vec());
 }
