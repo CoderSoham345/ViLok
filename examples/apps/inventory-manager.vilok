@@ -2,6 +2,12 @@ note Inventory manager: track items with stable IDs, adjust stock, search, sort,
 note view summary metrics in a typed record, and save/restore via validated CSV text.
 note Works offline in memory only: no filesystem, storage, or network access.
 
+keep max_items to 50
+keep max_id_limit to 1000000000
+keep max_qty_limit to 1000000
+keep max_price_limit to 1000000
+keep max_paste_lines to 200
+
 set stock to table
     column id as number
     column sku as text
@@ -51,9 +57,12 @@ repeat until done is yes
 
     if choice is 1
         set known to yes
-        if count is 50
+        if count is max_items
             show "Inventory is full at 50 items. Remove one first."
         otherwise
+            if next_id of state is more than max_id_limit
+                show "Cannot add item: stable ID capacity exhausted."
+            otherwise
             show "SKU (1 to 20 chars, unique):"
             ask for text as sku
             set sku to trimmed sku
@@ -85,20 +94,20 @@ repeat until done is yes
                         if length of category is more than 20
                             show "Invalid category: up to 20 characters. Nothing added."
                         otherwise
-                            show "Starting quantity (whole number >= 0):"
+                            show "Starting quantity (whole number 0 to 1000000):"
                             ask for a number as qty
-                            if qty is less than 0 or round qty to 0 places is not qty
-                                show "Quantity must be a whole number 0 or more. Nothing added."
+                            if qty is less than 0 or qty is more than max_qty_limit or round qty to 0 places is not qty
+                                show "Quantity must be a whole number from 0 to 1000000. Nothing added."
                             otherwise
-                                show "Unit price (>= 0):"
+                                show "Unit price (0 to 1000000):"
                                 ask for a number as unit_price
-                                if unit_price is less than 0 or unit_price is more than 1000000
+                                if unit_price is less than 0 or unit_price is more than max_price_limit
                                     show "Price must be between 0 and 1000000. Nothing added."
                                 otherwise
-                                    show "Reorder level (whole number >= 0):"
+                                    show "Reorder level (whole number 0 to 1000000):"
                                     ask for a number as reorder_at
-                                    if reorder_at is less than 0 or round reorder_at to 0 places is not reorder_at
-                                        show "Reorder level must be a whole number 0 or more. Nothing added."
+                                    if reorder_at is less than 0 or reorder_at is more than max_qty_limit or round reorder_at to 0 places is not reorder_at
+                                        show "Reorder level must be a whole number from 0 to 1000000. Nothing added."
                                     otherwise
                                         set assigned_id to next_id of state
                                         add row assigned_id, sku, item_name, category, qty, unit_price, reorder_at to stock
@@ -110,6 +119,7 @@ repeat until done is yes
                         end if
                     end if
                 end if
+            end if
             end if
         end if
     end if
@@ -288,9 +298,13 @@ repeat until done is yes
                     if updated_qty is less than 0
                         show "Cannot sell more than available stock (" with current_qty with "). Stock unchanged."
                     otherwise
-                        set cell quantity of row found_row of stock to updated_qty
-                        set adj_sku to cell sku of row found_row of stock
-                        show "Updated #" with target_id with adj_sku with "qty:" with updated_qty
+                        if updated_qty is more than max_qty_limit
+                            show "Quantity cannot exceed 1000000. Stock unchanged."
+                        otherwise
+                            set cell quantity of row found_row of stock to updated_qty
+                            set adj_sku to cell sku of row found_row of stock
+                            show "Updated #" with target_id with adj_sku with "qty:" with updated_qty
+                        end if
                     end if
                 end if
             end if
@@ -369,8 +383,12 @@ repeat until done is yes
             otherwise
                 set line_count to line_count + 1
                 if line_count is more than 51
-                    set read_error to "Restore rejected: CSV exceeds 50-item limit."
-                    set reading to no
+                    if read_error is ""
+                        set read_error to "Restore rejected: CSV exceeds 50-item limit."
+                    end if
+                    if line_count is at least max_paste_lines
+                        set reading to no
+                    end if
                 otherwise
                     add raw_line to csv_lines
                 end if
@@ -396,7 +414,9 @@ repeat until done is yes
                 set seen_ids to an empty dictionary of number
                 set seen_skus to an empty dictionary of number
                 set max_id to 0
-                if cand_rows is more than 50
+                set cand_total_units to 0
+                set cand_total_value to 0
+                if cand_rows is more than max_items
                     set valid_msg to "Restore rejected: exceeds 50-item limit."
                 end if
                 if valid_msg is "" and cand_rows is more than 0
@@ -412,6 +432,9 @@ repeat until done is yes
                             if c_id is less than 1 or round c_id to 0 places is not c_id
                                 set valid_msg to "Restore rejected: ID must be a positive whole number."
                             end if
+                            if valid_msg is "" and c_id is more than max_id_limit
+                                set valid_msg to "Restore rejected: ID exceeds maximum limit."
+                            end if
                             if valid_msg is ""
                                 if c_sku is "" or length of c_sku is more than 20
                                     set valid_msg to "Restore rejected: invalid SKU."
@@ -426,18 +449,18 @@ repeat until done is yes
                                 set valid_msg to "Restore rejected: invalid category."
                             end if
                             if valid_msg is ""
-                                if c_qty is less than 0 or round c_qty to 0 places is not c_qty
-                                    set valid_msg to "Restore rejected: quantity must be a non-negative whole number."
+                                if c_qty is less than 0 or c_qty is more than max_qty_limit or round c_qty to 0 places is not c_qty
+                                    set valid_msg to "Restore rejected: quantity must be a whole number from 0 to 1000000."
                                 end if
                             end if
                             if valid_msg is ""
-                                if c_price is less than 0 or c_price is more than 1000000
+                                if c_price is less than 0 or c_price is more than max_price_limit
                                     set valid_msg to "Restore rejected: price out of range."
                                 end if
                             end if
                             if valid_msg is ""
-                                if c_reorder is less than 0 or round c_reorder to 0 places is not c_reorder
-                                    set valid_msg to "Restore rejected: reorder level must be a non-negative whole number."
+                                if c_reorder is less than 0 or c_reorder is more than max_qty_limit or round c_reorder to 0 places is not c_reorder
+                                    set valid_msg to "Restore rejected: reorder level must be a whole number from 0 to 1000000."
                                 end if
                             end if
                             if valid_msg is ""
@@ -470,11 +493,21 @@ repeat until done is yes
                                     set key sku_key of seen_skus to 1
                                 end if
                             end if
-                            if valid_msg is "" and c_id is more than max_id
-                                set max_id to c_id
+                            if valid_msg is ""
+                                set cand_total_units to cand_total_units + c_qty
+                                set cand_total_value to cand_total_value + (c_qty * c_price)
+                                if c_id is more than max_id
+                                    set max_id to c_id
+                                end if
                             end if
                         end if
                     end repeat
+                end if
+
+                note Precompute next_id before mutating stock so no arithmetic can fail mid-commit.
+                set cand_next_id to next_id of state
+                if valid_msg is "" and max_id is at least cand_next_id
+                    set cand_next_id to max_id + 1
                 end if
 
                 if valid_msg is not ""
@@ -498,9 +531,7 @@ repeat until done is yes
                             add row r_id, r_sku, r_name, r_cat, r_qty, r_price, r_reorder to stock
                         end repeat
                     end if
-                    if max_id is at least next_id of state
-                        set next_id of state to max_id + 1
-                    end if
+                    set next_id of state to cand_next_id
                     show "Restored" with cand_rows with "items. Next stable ID:" with (next_id of state)
                 end if
             otherwise

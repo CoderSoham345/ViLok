@@ -454,7 +454,8 @@ fn inventory_manager_csv_roundtrip_and_atomic_bad_data_rejection() {
             2
         );
         assert!(
-            output.contains("Restore rejected: quantity must be a non-negative whole number.\n")
+            output
+                .contains("Restore rejected: quantity must be a whole number from 0 to 1000000.\n")
         );
         assert!(output.contains("Restore rejected: duplicate ID in CSV.\n"));
         assert!(output.contains("Restore rejected: duplicate SKU in CSV.\n"));
@@ -465,5 +466,85 @@ fn inventory_manager_csv_roundtrip_and_atomic_bad_data_rejection() {
         assert!(output.contains("Total value: 132.00\n"));
         assert!(output.contains("Low-stock items: 1\n"));
         assert!(output.contains("Next stable ID: 13\n"));
+    }
+}
+
+#[test]
+fn inventory_manager_enforces_id_exhaustion_numeric_caps_and_oversized_paste_drain() {
+    let mut input = String::from(concat!(
+        // Start with one valid item at max quantity and max price boundary
+        "1\nSKU-BIG\nBulk Crate\nwarehouse\n1000000\n1000000\n10\n",
+        // Adjusting above max_qty_limit (1000000) is refused without mutating stock
+        "4\n1\n1\n",
+        // Restore with huge ID (9223372036854775807) that would overflow max_id + 1 -> rejected BEFORE touching stock
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "9223372036854775807,SKU-HUGE,Overflow ID,misc,1,1,0\n",
+        "END\n",
+        // Restore with ID 1000000001 (above max_id_limit) -> rejected, preserves rows + next_id (2)
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "1000000001,SKU-OVER,Over ID,misc,1,1,0\n",
+        "END\n",
+        // Restore with quantity 1000001 (above max_qty_limit) -> rejected, preserves rows + next_id (2)
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "5,SKU-Q,Over Qty,misc,1000001,1,0\n",
+        "END\n",
+    ));
+
+    // Oversized paste (55 CSV rows + END): must drain cleanly through END without
+    // feeding leftover CSV rows into the menu, preserving existing rows and next_id (2)
+    input.push_str("8\nid,sku,name,category,quantity,price,reorder\n");
+    for i in 1..=55 {
+        input.push_str(&format!("{i},SKU-P{i},Item {i},misc,1,1,0\n"));
+    }
+    input.push_str("END\n");
+
+    // Verify existing Bulk Crate + next_id 2 survived all 4 rejected restores intact
+    input.push_str("6\n");
+
+    // Restore at exact max_id_limit (1000000000) -> succeeds, Next stable ID becomes 1000000001
+    input.push_str(concat!(
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "1000000000,SKU-LAST,Last ID,misc,1000000,1000000,0\n",
+        "END\n",
+        // Adding another item now hits ID exhaustion cleanly
+        "1\n",
+        // Summary confirms aggregate value 1000000000000.00 and Next stable ID 1000000001
+        "6\n",
+        "9\n",
+    ));
+
+    let output = inventory(&input);
+    if cfg!(all(
+        feature = "candidate-tables",
+        feature = "candidate-dictionaries",
+        feature = "candidate-library"
+    )) {
+        assert!(output.contains("Quantity cannot exceed 1000000. Stock unchanged.\n"));
+        assert_eq!(
+            output
+                .matches("Restore rejected: ID exceeds maximum limit.\n")
+                .count(),
+            2
+        );
+        assert!(
+            output
+                .contains("Restore rejected: quantity must be a whole number from 0 to 1000000.\n")
+        );
+        assert!(output.contains("Restore rejected: CSV exceeds 50-item limit.\n"));
+        assert_eq!(output.matches("Existing inventory unchanged.\n").count(), 4);
+        // Oversized paste drained cleanly through END without leaking rows to the menu
+        assert_eq!(output.matches("Choose a number from 1 to 9.\n").count(), 0);
+        // First summary: Bulk Crate intact, Total value 1000000000000.00, Next stable ID 2
+        assert!(output.contains("Total value: 1000000000000.00\n"));
+        assert!(output.contains("Next stable ID: 2\n"));
+        // After max_id_limit restore: Next stable ID 1000000001 and Add refuses on ID exhaustion
+        assert!(output.contains("Restored 1 items. Next stable ID: 1000000001\n"));
+        assert!(output.contains("Cannot add item: stable ID capacity exhausted.\n"));
+        assert!(output.contains("Next stable ID: 1000000001\n"));
+        assert!(output.ends_with("Inventory manager closed.\n"));
     }
 }
