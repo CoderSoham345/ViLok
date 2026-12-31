@@ -412,9 +412,11 @@ fn charge(steps: &mut usize, cost: usize) -> Result<(), Error> {
 /// leading/trailing whitespace, empty strings, and even literal occurrences of
 /// `RESULT_MARKER` inside user text verbatim).
 ///
-/// Because ViLok `ask` prompts only emit `[a-z_]+: ` identifier names, the
-/// first occurrence of `RESULT_MARKER` followed by a newline is unambiguously
-/// the program's result boundary.
+/// Contract: a bound ViLok program must not `show` anything before
+/// `RESULT_MARKER`; `ask` prompts alone only emit `[a-z_]+: ` identifier names
+/// and cannot contain the marker. A program that echoes user text prior to the
+/// marker could have its in-band boundary spoofed by that input (a dedicated
+/// out-of-band engine result channel would remove this contract).
 fn extract_vilok_result(stdout: &str) -> Result<&str, Error> {
     let mut offset = 0;
     while let Some(rel) = stdout[offset..].find(RESULT_MARKER) {
