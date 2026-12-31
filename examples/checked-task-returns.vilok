@@ -1,0 +1,31 @@
+note A pricing task has one checked result kind and returns from the chosen branch.
+set amount to quote using 2
+show "Small order:" with amount
+set amount to quote using 5
+show "Bulk order:" with amount
+
+note A recoverable failure is handled inside a task without changing caller state.
+set ratio to unit_cost using 4
+show "Unit cost:" with ratio
+set ratio to unit_cost using 0
+show "Zero quantity:" with ratio
+
+task quote using quantity as number
+    if quantity is less than 4
+        set retail to quantity * 6
+        give back retail
+    otherwise
+        set bulk to quantity * 4
+        give back bulk
+    end if
+end task
+
+task unit_cost using quantity as number
+    try
+        set cost to 20 / quantity
+        give back cost
+    otherwise
+        keep fallback as number to 0
+        give back fallback
+    end try
+end task
