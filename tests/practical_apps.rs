@@ -493,10 +493,14 @@ fn inventory_manager_enforces_id_exhaustion_numeric_caps_and_oversized_paste_dra
         "END\n",
     ));
 
-    // Oversized paste (55 CSV rows + END): must drain cleanly through END without
-    // feeding leftover CSV rows into the menu, preserving existing rows and next_id (2)
+    // Oversized paste (260 CSV rows + bare menu-command lines "5" / "1" after line 200 + END):
+    // must drain cleanly all the way to END without leaking any line into the menu loop
     input.push_str("8\nid,sku,name,category,quantity,price,reorder\n");
-    for i in 1..=55 {
+    for i in 1..=210 {
+        input.push_str(&format!("{i},SKU-P{i},Item {i},misc,1,1,0\n"));
+    }
+    input.push_str("5\n1\n");
+    for i in 211..=260 {
         input.push_str(&format!("{i},SKU-P{i},Item {i},misc,1,1,0\n"));
     }
     input.push_str("END\n");
@@ -536,8 +540,9 @@ fn inventory_manager_enforces_id_exhaustion_numeric_caps_and_oversized_paste_dra
         );
         assert!(output.contains("Restore rejected: CSV exceeds 50-item limit.\n"));
         assert_eq!(output.matches("Existing inventory unchanged.\n").count(), 4);
-        // Oversized paste drained cleanly through END without leaking rows to the menu
+        // Oversized paste drained cleanly through END without leaking rows or "5"/"1" to the menu
         assert_eq!(output.matches("Choose a number from 1 to 9.\n").count(), 0);
+        assert!(!output.contains("Removed # 1"));
         // First summary: Bulk Crate intact, Total value 1000000000000.00, Next stable ID 2
         assert!(output.contains("Total value: 1000000000000.00\n"));
         assert!(output.contains("Next stable ID: 2\n"));

@@ -6,7 +6,6 @@ keep max_items to 50
 keep max_id_limit to 1000000000
 keep max_qty_limit to 1000000
 keep max_price_limit to 1000000
-keep max_paste_lines to 200
 
 set stock to table
     column id as number
@@ -385,9 +384,6 @@ repeat until done is yes
                 if line_count is more than 51
                     if read_error is ""
                         set read_error to "Restore rejected: CSV exceeds 50-item limit."
-                    end if
-                    if line_count is at least max_paste_lines
-                        set reading to no
                     end if
                 otherwise
                     add raw_line to csv_lines
