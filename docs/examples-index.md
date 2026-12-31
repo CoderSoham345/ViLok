@@ -83,12 +83,6 @@ These quantities are fictional arithmetic fixtures, not a tested recipe.
 ```text
 set of text ["Asha", "Ravi", "Meera"]
 3
-true
+yes
 set of text ["Asha", "Ravi", "Meera"]
 ```
-
-
-
-
-
-

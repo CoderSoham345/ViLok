@@ -9,6 +9,6 @@ add "Asha" to attendees
 add "Meera" to attendees
 show attendees
 show size of attendees
-show "Asha" is in attendees
+show ("Asha" is in attendees)
 remove "Kabir" from attendees
 show attendees

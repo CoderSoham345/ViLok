@@ -41,7 +41,7 @@ fn workshop_attendees_example_prints_unique_attendees() {
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "set of text [\"Asha\", \"Ravi\", \"Meera\"]\n3\ntrue\nset of text [\"Asha\", \"Ravi\", \"Meera\"]\n"
+        "set of text [\"Asha\", \"Ravi\", \"Meera\"]\n3\nyes\nset of text [\"Asha\", \"Ravi\", \"Meera\"]\n"
     );
 }
 
