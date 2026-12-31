@@ -1,10 +1,15 @@
 //! Deterministic compatibility tests for Issue #204:
 //! High-precision exact `Number` compatibility prototype (`CompatSession`).
 
+#![forbid(unsafe_code)]
+
+#[path = "../src/high_precision_number_compat_prototype.rs"]
+mod high_precision_number_compat_prototype;
+
+use high_precision_number_compat_prototype::{CompatError, CompatSession, PrecisionBudget};
 use vilok::{
-    big_decimal_prototype::{Error as BigError, Limits},
-    decimal::{DIVISION_SCALE, Decimal, DecimalError, MAX_SCALE},
-    high_precision_number_compat_prototype::{CompatError, CompatSession, PrecisionBudget},
+    big_decimal_prototype::{self, Error as BigError, Limits},
+    decimal::{self, DIVISION_SCALE, Decimal, DecimalError, MAX_SCALE},
 };
 
 fn dec(s: &str) -> Decimal {
@@ -261,4 +266,16 @@ fn invalid_host_budget_rejected_before_session_starts() {
         10_000,
     );
     assert_eq!(bad, Err(CompatError::Big(BigError::PrecisionLimit)));
+}
+
+#[test]
+fn session_reports_its_selected_budget_and_remaining_work() {
+    let budget = PrecisionBudget::compat_number_baseline();
+    let mut session = CompatSession::new(budget).unwrap();
+    assert_eq!(session.budget(), budget);
+    assert_eq!(session.work_used(), 0);
+    assert_eq!(session.work_remaining(), budget.run_work_budget);
+    session.parse("12.5").unwrap();
+    assert_eq!(session.work_used(), 4);
+    assert_eq!(session.work_remaining(), budget.run_work_budget - 4);
 }
