@@ -208,11 +208,45 @@ pub fn start() {
     }
     event(&document(), "keydown", |e| {
         let k: KeyboardEvent = e.unchecked_into();
+        let search_open = optional("searchBackdrop").is_some_and(|x| !x.hidden());
         if (k.ctrl_key() || k.meta_key()) && k.key().eq_ignore_ascii_case("k") {
             k.prevent_default();
             open_search();
-        } else if k.key() == "Escape" && optional("searchBackdrop").is_some_and(|x| !x.hidden()) {
+        } else if search_open && k.key() == "Escape" {
+            k.prevent_default();
             close_search();
+        } else if search_open
+            && (k.key() == "Tab" || k.key() == "ArrowDown" || k.key() == "ArrowUp")
+        {
+            let mut focusables: Vec<HtmlElement> = Vec::new();
+            if let Some(el) = optional("searchInput") {
+                focusables.push(el.unchecked_into());
+            }
+            if let Some(el) = optional("searchClose") {
+                focusables.push(el.unchecked_into());
+            }
+            if let Ok(list) = document().query_selector_all("#searchResults a.search-item") {
+                for idx in 0..list.length() {
+                    if let Some(node) = list.item(idx) {
+                        focusables.push(node.unchecked_into());
+                    }
+                }
+            }
+            if !focusables.is_empty() {
+                let active = document().active_element();
+                let current = active
+                    .as_ref()
+                    .and_then(|a| focusables.iter().position(|f| f.is_same_node(Some(a))));
+                let back = k.key() == "ArrowUp" || (k.key() == "Tab" && k.shift_key());
+                let next = match current {
+                    Some(i) if back => (i + focusables.len() - 1) % focusables.len(),
+                    Some(i) => (i + 1) % focusables.len(),
+                    None if back => focusables.len() - 1,
+                    None => 0,
+                };
+                k.prevent_default();
+                let _ = focusables[next].focus();
+            }
         }
     });
     if let Some(i) = optional("exampleSearch") {
