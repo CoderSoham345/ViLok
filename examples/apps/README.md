@@ -161,6 +161,29 @@ dictionaries for budgets and for counting categories in use, `try` for missing
 keys, typed tasks for checking answers and showing money, `repeat until`, and the
 `csv.format` and `json.format_number` library calls.
 
+## Inventory manager
+
+Run:
+
+```sh
+cargo run --locked -- check examples/apps/inventory-manager.vilok
+cargo run --locked -- run examples/apps/inventory-manager.vilok
+```
+
+Tracks up to 50 inventory items in memory with monotonically increasing stable IDs
+(removed IDs are never reused), case-insensitive search across SKU/name/category,
+four deterministic sort modes (ID, Name A–Z, Quantity low-first, Line value high-first),
+restock/sell stock adjustments that refuse negative stock, a typed `record` summary
+with low-stock alerts, and an atomic CSV text save/restore round-trip (`csv.format` /
+`csv.parse`) that validates headers, types, non-negative bounds, and unique IDs/SKUs
+before touching existing inventory. Works strictly offline in memory with no
+filesystem, persistent storage, or network access.
+
+Language features: typed `record` state, typed table with row updates/removal,
+typed dictionaries for uniqueness validation, `sorted` text lists, `contains`
+search, `try`/`otherwise` atomic restore recovery, and `csv.format`, `csv.parse`,
+`json.format_number`, `json.format_text`, `json.parse_text`, and `math.truncate`.
+
 ## Verify
 
 ```sh

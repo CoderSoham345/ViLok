@@ -313,3 +313,255 @@ fn expense_tracker_limits_expense_and_budget_categories_together() {
     assert!(output.contains("food 5.00 (100%)\n"));
     assert!(output.ends_with("Goodbye.\n"));
 }
+
+const INVENTORY_PATH: &str = "examples/apps/inventory-manager.vilok";
+
+fn inventory(input: &str) -> String {
+    verify(
+        INVENTORY_PATH,
+        include_str!("../examples/apps/inventory-manager.vilok"),
+        input,
+        cfg!(all(
+            feature = "candidate-tables",
+            feature = "candidate-dictionaries",
+            feature = "candidate-library"
+        )),
+    )
+}
+
+#[test]
+fn inventory_manager_stable_ids_search_sorting_and_stock_adjustments() {
+    let input = concat!(
+        // Add 3 items -> stable IDs 1, 2, 3
+        "1\nSKU-B\nBolt Pack\nhardware\n10\n4.50\n5\n",
+        "1\nSKU-A\nAllen Wrench\ntools\n3\n12.00\n5\n",
+        "1\nSKU-C\nCable Ties\nhardware\n25\n2.00\n10\n",
+        // Duplicate SKU rejected
+        "1\nsku-b\n",
+        // Remove ID #2 -> next added item must get stable ID #4 (never reuse #2)
+        "5\n2\n",
+        "1\nSKU-D\nDuct Tape\nsupplies\n2\n6.00\n4\n",
+        // Restock #1 by +5 -> qty 15; sell #4 by -1 -> qty 1; oversell #4 by -5 -> refused
+        "4\n1\n5\n",
+        "4\n4\n-1\n",
+        "4\n4\n-5\n",
+        // Search case-insensitively for "hardware"
+        "3\nHARDWARE\n",
+        // Sort by Name (2), Quantity (3), Line Value (4)
+        "2\n2\n",
+        "2\n3\n",
+        "2\n4\n",
+        // Summary report (record state)
+        "6\n",
+        // Finish
+        "9\n",
+    );
+    let output = inventory(input);
+    if cfg!(all(
+        feature = "candidate-tables",
+        feature = "candidate-dictionaries",
+        feature = "candidate-library"
+    )) {
+        assert!(output.contains("Added # 1 SKU-B Bolt Pack qty 10\n"));
+        assert!(output.contains("SKU already exists: sku-b\n"));
+        assert!(output.contains("Removed # 2 SKU-A\n"));
+        assert!(output.contains("Added # 4 SKU-D Duct Tape qty 2\n"));
+        assert!(output.contains("Updated # 1 SKU-B qty: 15\n"));
+        assert!(output.contains("Updated # 4 SKU-D qty: 1\n"));
+        assert!(output.contains("Cannot sell more than available stock ( 1 ). Stock unchanged.\n"));
+        assert!(output.contains("Matches: 2\n"));
+        // Verify Name sort order: Bolt Pack -> Cable Ties -> Duct Tape
+        let first_inv = output.split("INVENTORY\n").nth(1).unwrap();
+        let bolt_pos = first_inv.find("Bolt Pack").unwrap();
+        let cable_pos = first_inv.find("Cable Ties").unwrap();
+        let duct_pos = first_inv.find("Duct Tape").unwrap();
+        assert!(bolt_pos < cable_pos && cable_pos < duct_pos);
+        // Verify Quantity sort order: Duct Tape (1) -> Bolt Pack (15) -> Cable Ties (25)
+        let qty_inv = output.split("INVENTORY\n").nth(2).unwrap();
+        assert!(qty_inv.find("Duct Tape").unwrap() < qty_inv.find("Bolt Pack").unwrap());
+        assert!(qty_inv.find("Bolt Pack").unwrap() < qty_inv.find("Cable Ties").unwrap());
+        // Verify Line Value sort order: Bolt Pack (67.50) -> Cable Ties (50.00) -> Duct Tape (6.00)
+        let val_inv = output.split("INVENTORY\n").nth(3).unwrap();
+        assert!(val_inv.find("Bolt Pack").unwrap() < val_inv.find("Cable Ties").unwrap());
+        assert!(val_inv.find("Cable Ties").unwrap() < val_inv.find("Duct Tape").unwrap());
+        // Summary record checks
+        assert!(output.contains("Items: 3\n"));
+        assert!(output.contains("Total units: 41\n"));
+        assert!(output.contains("Total value: 123.50\n"));
+        assert!(output.contains("Low-stock items: 1\n"));
+        assert!(output.contains("Next stable ID: 5\n"));
+        assert!(output.ends_with("Inventory manager closed.\n"));
+    }
+}
+
+#[test]
+fn inventory_manager_csv_roundtrip_and_atomic_bad_data_rejection() {
+    let input = concat!(
+        // Start with 1 item (ID #1) and export CSV
+        "1\nSKU-1\nWidget\ngeneral\n4\n2.50\n2\n",
+        "7\n",
+        // Valid CSV restore with stable IDs 10 and 12 -> next stable ID becomes 13
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "10,SKU-X,Sensor,electronics,8,15.25,3\n",
+        "12,SKU-Y,Battery,power,2,5.00,5\n",
+        "END\n",
+        // Bad restore 1: wrong header / malformed CSV -> must preserve existing 2 items
+        "8\n",
+        "bad,header\n",
+        "1,2\n",
+        "END\n",
+        // Bad restore 2: non-numeric quantity -> must preserve existing 2 items
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "20,SKU-Z,Broken,misc,abc,1.00,1\n",
+        "END\n",
+        // Bad restore 3: negative quantity -> must preserve existing 2 items
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "20,SKU-Z,Negative,misc,-3,1.00,1\n",
+        "END\n",
+        // Bad restore 4: duplicate ID -> must preserve existing 2 items
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "20,SKU-A,One,misc,1,1.00,0\n",
+        "20,SKU-B,Two,misc,1,1.00,0\n",
+        "END\n",
+        // Bad restore 5: duplicate SKU (case-insensitive) -> must preserve existing 2 items
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "20,SKU-A,One,misc,1,1.00,0\n",
+        "21,sku-a,Two,misc,1,1.00,0\n",
+        "END\n",
+        // Verify summary still reflects the exact 2 restored items & Next stable ID 13
+        "6\n",
+        "9\n",
+    );
+    let output = inventory(input);
+    if cfg!(all(
+        feature = "candidate-tables",
+        feature = "candidate-dictionaries",
+        feature = "candidate-library"
+    )) {
+        assert!(output.contains(
+            "id,sku,name,category,quantity,price,reorder\n1,SKU-1,Widget,general,4,2.5,2\n"
+        ));
+        assert!(output.contains("Restored 2 items. Next stable ID: 13\n"));
+        assert_eq!(
+            output
+                .matches("Restore rejected: malformed CSV or invalid column types.\n")
+                .count(),
+            2
+        );
+        assert!(
+            output
+                .contains("Restore rejected: quantity must be a whole number from 0 to 1000000.\n")
+        );
+        assert!(output.contains("Restore rejected: duplicate ID in CSV.\n"));
+        assert!(output.contains("Restore rejected: duplicate SKU in CSV.\n"));
+        assert_eq!(output.matches("Existing inventory unchanged.\n").count(), 5);
+        // Existing inventory is 100% intact after all 5 rejected restores
+        assert!(output.contains("Items: 2\n"));
+        assert!(output.contains("Total units: 10\n"));
+        assert!(output.contains("Total value: 132.00\n"));
+        assert!(output.contains("Low-stock items: 1\n"));
+        assert!(output.contains("Next stable ID: 13\n"));
+    }
+}
+
+#[test]
+fn inventory_manager_enforces_id_exhaustion_numeric_caps_and_oversized_paste_drain() {
+    let mut input = String::from(concat!(
+        // Start with one valid item at max quantity and max price boundary
+        "1\nSKU-BIG\nBulk Crate\nwarehouse\n1000000\n1000000\n10\n",
+        // Adjusting above max_qty_limit (1000000) is refused without mutating stock
+        "4\n1\n1\n",
+        // Extreme positive and extreme negative deltas are rejected BEFORE current_qty + delta
+        // so they cannot overflow or abort the session
+        "4\n1\n9223372036854775807\n",
+        "4\n1\n-9223372036854775808\n",
+        // Restore with huge ID (9223372036854775807) that would overflow max_id + 1 -> rejected BEFORE touching stock
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "9223372036854775807,SKU-HUGE,Overflow ID,misc,1,1,0\n",
+        "END\n",
+        // Restore with ID 1000000001 (above max_id_limit) -> rejected, preserves rows + next_id (2)
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "1000000001,SKU-OVER,Over ID,misc,1,1,0\n",
+        "END\n",
+        // Restore with quantity 1000001 (above max_qty_limit) -> rejected, preserves rows + next_id (2)
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "5,SKU-Q,Over Qty,misc,1000001,1,0\n",
+        "END\n",
+    ));
+
+    // Oversized paste (260 CSV rows + bare menu-command lines "5" / "1" after line 200 + END):
+    // must drain cleanly all the way to END without leaking any line into the menu loop
+    input.push_str("8\nid,sku,name,category,quantity,price,reorder\n");
+    for i in 1..=210 {
+        input.push_str(&format!("{i},SKU-P{i},Item {i},misc,1,1,0\n"));
+    }
+    input.push_str("5\n1\n");
+    for i in 211..=260 {
+        input.push_str(&format!("{i},SKU-P{i},Item {i},misc,1,1,0\n"));
+    }
+    input.push_str("END\n");
+
+    // Verify existing Bulk Crate + next_id 2 survived all 4 rejected restores intact
+    input.push_str("6\n");
+
+    // Restore at exact max_id_limit (1000000000) -> succeeds, Next stable ID becomes 1000000001
+    input.push_str(concat!(
+        "8\n",
+        "id,sku,name,category,quantity,price,reorder\n",
+        "1000000000,SKU-LAST,Last ID,misc,1000000,1000000,0\n",
+        "END\n",
+        // Adding another item now hits ID exhaustion cleanly
+        "1\n",
+        // Summary confirms aggregate value 1000000000000.00 and Next stable ID 1000000001
+        "6\n",
+        "9\n",
+    ));
+
+    let output = inventory(&input);
+    if cfg!(all(
+        feature = "candidate-tables",
+        feature = "candidate-dictionaries",
+        feature = "candidate-library"
+    )) {
+        assert!(output.contains("Quantity cannot exceed 1000000. Stock unchanged.\n"));
+        assert_eq!(
+            output
+                .matches(
+                    "Enter a non-zero whole number from -1000000 to 1000000. Stock unchanged.\n"
+                )
+                .count(),
+            2
+        );
+        assert_eq!(
+            output
+                .matches("Restore rejected: ID exceeds maximum limit.\n")
+                .count(),
+            2
+        );
+        assert!(
+            output
+                .contains("Restore rejected: quantity must be a whole number from 0 to 1000000.\n")
+        );
+        assert!(output.contains("Restore rejected: CSV exceeds 50-item limit.\n"));
+        assert_eq!(output.matches("Existing inventory unchanged.\n").count(), 4);
+        // Oversized paste drained cleanly through END without leaking rows or "5"/"1" to the menu
+        assert_eq!(output.matches("Choose a number from 1 to 9.\n").count(), 0);
+        assert!(!output.contains("Removed # 1"));
+        // First summary: Bulk Crate intact, Total value 1000000000000.00, Next stable ID 2
+        assert!(output.contains("Total value: 1000000000000.00\n"));
+        assert!(output.contains("Next stable ID: 2\n"));
+        // After max_id_limit restore: Next stable ID 1000000001 and Add refuses on ID exhaustion
+        assert!(output.contains("Restored 1 items. Next stable ID: 1000000001\n"));
+        assert!(output.contains("Cannot add item: stable ID capacity exhausted.\n"));
+        assert!(output.contains("Next stable ID: 1000000001\n"));
+        assert!(output.ends_with("Inventory manager closed.\n"));
+    }
+}
