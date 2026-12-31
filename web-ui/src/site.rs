@@ -49,29 +49,80 @@ async fn search_index() -> Result<Vec<Entry>, JsValue> {
     INDEX.with(|s| *s.borrow_mut() = Some(entries.clone()));
     Ok(entries)
 }
+fn render_search_status(
+    results: &Element,
+    title: &str,
+    detail: &str,
+    button_label: Option<&str>,
+    clear_query: bool,
+) {
+    let box_el = element("div", "search-item", "");
+    append(&box_el, &element("div", "search-item-title", title));
+    append(&box_el, &element("p", "search-item-meta", detail));
+    if let Some(label) = button_label {
+        let btn = element("button", "search-item-meta", label);
+        attr(&btn, "type", "button");
+        event(&btn, "click", move |_| {
+            if clear_query {
+                if let Some(el) = optional("searchInput") {
+                    let inp: HtmlInputElement = el.unchecked_into();
+                    inp.set_value("");
+                    let _ = inp.focus();
+                }
+            }
+            search();
+        });
+        append(&box_el, &btn);
+    }
+    append(results, &box_el);
+}
 fn search() {
-    spawn_local(async {
+    let results = get("searchResults");
+    let q = input("searchInput").value().trim().to_lowercase();
+    clear(&results);
+    if q.is_empty() {
+        render_search_status(
+            &results,
+            "Start searching documentation",
+            "Type a keyword to filter local docs pages. All search stays offline on this device.",
+            None,
+            false,
+        );
+        return;
+    }
+    render_search_status(
+        &results,
+        "Searching...",
+        "Checking the local documentation index.",
+        None,
+        false,
+    );
+    spawn_local(async move {
         let result = search_index().await;
         let results = get("searchResults");
         clear(&results);
-        let q = input("searchInput").value().trim().to_lowercase();
         match result {
             Ok(entries) => {
                 let entries = entries
                     .iter()
                     .filter(|item| {
-                        q.is_empty()
-                            || format!("{} {} {}", item.title, item.summary, item.keywords)
-                                .to_lowercase()
-                                .contains(&q)
+                        format!("{} {} {}", item.title, item.summary, item.keywords)
+                            .to_lowercase()
+                            .contains(&q)
                     })
                     .take(12)
                     .collect::<Vec<_>>();
                 if entries.is_empty() {
-                    append(
+                    render_search_status(
                         &results,
-                        &element("p", "search-item-meta", "No matching pages found."),
+                        "No matching pages found",
+                        &format!(
+                            "No local docs matched \"{q}\". Try a shorter keyword or clear the search."
+                        ),
+                        Some("Clear search"),
+                        true,
                     );
+                    return;
                 }
                 for e in entries {
                     let link = element("a", "search-item", "");
@@ -88,10 +139,15 @@ fn search() {
                     append(&results, &link);
                 }
             }
-            Err(_) => append(
-                &results,
-                &element("p", "search-item-meta", "Search could not load. Try again."),
-            ),
+            Err(_) => {
+                render_search_status(
+                    &results,
+                    "Search could not load",
+                    "The local search index failed to load. Check your connection or retry.",
+                    Some("Try again"),
+                    false,
+                );
+            }
         }
     });
 }
