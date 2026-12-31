@@ -12,6 +12,8 @@ mod nested;
 mod parser;
 mod queue;
 mod set;
+/// Proposal-only scoped references and read-only rename plans over checked source.
+pub mod symbols;
 mod table;
 mod tuple;
 use crate::big_decimal_prototype::{BigDecimal, Limits as BigLimits};
@@ -193,7 +195,7 @@ enum Sign {
 enum Expression<'a> {
     Single(Term<'a>),
     LibraryCall(&'a str, Vec<Term<'a>>),
-    TypeOf(Kind),
+    TypeOf(Kind, Option<&'a str>),
     Chain(Sign, Vec<Expression<'a>>),
     BigFromText(Box<Expression<'a>>),
     BigChain(Sign, Vec<Expression<'a>>),
@@ -308,7 +310,7 @@ struct Comparison<'a> {
 }
 
 enum Condition<'a> {
-    Static(bool),
+    Static(bool, Option<&'a str>),
     Check(Comparison<'a>),
     Value(Term<'a>),
     In(Box<Expression<'a>>, &'a str),
@@ -363,7 +365,7 @@ enum Action<'a> {
     ListMap(&'a str, &'a str, &'a str),
     ListFilter(&'a str, &'a str, &'a str),
     ProcedureCall(&'a str, Vec<Expression<'a>>),
-    If(Condition<'a>, Program<'a>, Program<'a>),
+    If(Condition<'a>, Program<'a>, Program<'a>, Vec<&'a str>),
     Repeat(Expression<'a>, Program<'a>),
     RepeatWhile(Condition<'a>, Program<'a>),
     RepeatUntil(Condition<'a>, Program<'a>),
@@ -380,7 +382,7 @@ enum Action<'a> {
     Continue,
     GiveBack(Expression<'a>),
     /// `try` ... `otherwise` ... `end try`: skip a failed step and run the other block.
-    Try(Program<'a>, Program<'a>),
+    Try(Program<'a>, Program<'a>, Vec<&'a str>),
 }
 
 struct RecordEntry<'a> {
@@ -690,7 +692,7 @@ impl Expression<'_> {
                 value_limit,
                 list_budget,
             )?)),
-            Self::TypeOf(kind) => Ok(Value::Text(Rc::from(kind_name_for_inspection(*kind)))),
+            Self::TypeOf(kind, _) => Ok(Value::Text(Rc::from(kind_name_for_inspection(*kind)))),
             Self::BigFromText(source) => {
                 let Value::Text(raw) = source.evaluate(values, value_limit, list_budget)? else {
                     unreachable!("checked text")
@@ -1752,7 +1754,7 @@ impl Condition<'_> {
         list_budget: &EvalBudget,
     ) -> Result<bool, Fault> {
         match self {
-            Self::Static(value) => Ok(*value),
+            Self::Static(value, _) => Ok(*value),
             Self::Check(comparison) => comparison.evaluate(values, value_limit, list_budget),
             Self::Value(term) => Ok(matches!(term.get(values), Value::Boolean(true))),
             Self::In(value, target) => {
@@ -2028,7 +2030,7 @@ impl<'a> Run<'a, '_> {
             skippable: fault.skippable,
         };
         match action {
-            Action::If(condition, yes, no) => {
+            Action::If(condition, yes, no, _) => {
                 let matched = condition
                     .evaluate(&self.values, self.value_limit, &self.list_budget)
                     .map_err(fail)?;
@@ -2271,7 +2273,7 @@ impl<'a> Run<'a, '_> {
         _completed: usize,
     ) -> Result<BlockFlow, Fault> {
         match action {
-            Action::Try(body, handler) => match self.block(body) {
+            Action::Try(body, handler, _) => match self.block(body) {
                 Ok(BlockFlow::Normal) => {}
                 Ok(flow @ BlockFlow::Return(_)) => return Ok(flow),
                 Ok(flow) => return Ok(flow),
