@@ -1,7 +1,14 @@
 use vilok::budget::{self, Budgets, SourceError};
 use vilok::engine;
 
-use std::{env, fs, io, path::Path, process::ExitCode};
+use std::{
+    collections::HashSet,
+    env,
+    ffi::OsString,
+    fs, io,
+    path::{Component, Path, PathBuf},
+    process::ExitCode,
+};
 
 const USAGE: &str = "Commands: 'vilok demo', 'vilok check price.vilok', 'vilok diagnostics price.vilok' and 'vilok run price.vilok'.";
 
@@ -73,30 +80,197 @@ fn read_source(path: &Path, budgets: &Budgets) -> Result<String, String> {
     })
 }
 
+struct SourceFile {
+    path: PathBuf,
+    text: String,
+}
+
+struct ProjectInput {
+    entry: SourceFile,
+    tasks: Vec<SourceFile>,
+}
+
+impl ProjectInput {
+    fn files(&self) -> impl Iterator<Item = &SourceFile> {
+        std::iter::once(&self.entry).chain(self.tasks.iter())
+    }
+
+    fn locate(&self, mut line: usize) -> Option<(&SourceFile, usize)> {
+        for file in self.files() {
+            let count = file.text.trim_start_matches('\u{feff}').lines().count();
+            if line <= count && line > 0 {
+                return Some((file, line));
+            }
+            line = line.saturating_sub(count);
+        }
+        None
+    }
+
+    fn check(&self, budgets: &Budgets) -> Result<engine::Program<'_>, String> {
+        let tasks: Vec<_> = self.tasks.iter().map(|file| file.text.as_str()).collect();
+        engine::check_project_with_budgets(&self.entry.text, &tasks, budgets)
+    }
+
+    fn diagnostic_json(&self, message: &str) -> String {
+        if self.tasks.is_empty() {
+            return diagnostic_json(&self.entry.text, message);
+        }
+        let (file, line) = diagnostic_line(message)
+            .and_then(|(line, _)| self.locate(line))
+            .unwrap_or((&self.entry, 1));
+        let excerpt = file
+            .text
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .nth(line.saturating_sub(1))
+            .unwrap_or("")
+            .trim();
+        let detail = diagnostic_line(message).map_or(message, |(_, why)| why);
+        let detail = detail.strip_suffix(" No steps ran.").unwrap_or(detail);
+        format!(
+            "{{\"diagnostics\":[{{\"file\":{},\"line\":{line},\"message\":{},\"source\":{}}}],\"passed\":false}}",
+            json_string(&file.path.to_string_lossy()),
+            json_string(detail),
+            json_string(excerpt),
+        )
+    }
+
+    fn error(&self, message: String) -> String {
+        if self.tasks.is_empty() {
+            return message;
+        }
+        let mut result = message;
+        // Keep the original engine diagnostic (including nested task-call
+        // failures) intact, and give a complete mapping for its line numbers.
+        use std::fmt::Write;
+        let mut preceding = 0;
+        result.push_str("\nProject line map:");
+        for file in self.files() {
+            let count = file.text.trim_start_matches('\u{feff}').lines().count();
+            if count != 0 {
+                let _ = write!(
+                    result,
+                    "\n  {}–{}: {:?}",
+                    preceding + 1,
+                    preceding + count,
+                    file.path
+                );
+            }
+            preceding += count;
+        }
+        result
+    }
+}
+
+fn diagnostic_line(message: &str) -> Option<(usize, &str)> {
+    let (line, why) = message.strip_prefix("Line ")?.split_once(':')?;
+    Some((line.parse().ok()?, why.trim_start()))
+}
+
+fn project_input(
+    entry: PathBuf,
+    mut args: impl Iterator<Item = OsString>,
+    budgets: &Budgets,
+) -> Result<ProjectInput, String> {
+    let mut task_paths = Vec::new();
+    while let Some(flag) = args.next() {
+        if flag != "--tasks" {
+            return Err(USAGE.into());
+        }
+        let path = PathBuf::from(args.next().ok_or(USAGE)?);
+        if path.extension().is_none_or(|ext| ext != "vilok")
+            || path
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+        {
+            return Err("Choose a relative .vilok task file inside the entry program's folder, without '..'.".into());
+        }
+        if task_paths.len() == engine::MAX_PROJECT_TASK_FILES {
+            return Err(format!(
+                "Choose at most {} task files. No steps ran.",
+                engine::MAX_PROJECT_TASK_FILES
+            ));
+        }
+        task_paths.push(path);
+    }
+
+    if task_paths.is_empty() {
+        let entry_text = read_source(&entry, budgets)?;
+        return Ok(ProjectInput {
+            entry: SourceFile {
+                path: entry,
+                text: entry_text,
+            },
+            tasks: Vec::new(),
+        });
+    }
+
+    if entry.extension().is_none_or(|ext| ext != "vilok") {
+        return Err("Choose a program file ending in .vilok.".into());
+    }
+
+    // Paths come solely from trusted command-line arguments: a script cannot
+    // select files or request access. Restrict the explicit composition to a
+    // single project folder; no traversal or automatic dependency discovery.
+    let parent = entry
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let root =
+        fs::canonicalize(parent).map_err(|_| "Could not locate the entry program's folder.")?;
+    let entry_path = fs::canonicalize(&entry).map_err(|_| "Could not locate the entry program.")?;
+    if !entry_path.starts_with(&root)
+        || !fs::metadata(&entry_path).is_ok_and(|metadata| metadata.is_file())
+    {
+        return Err("The entry program must be a regular file inside its project folder.".into());
+    }
+    let entry_text = read_source(&entry_path, budgets)?;
+    let mut seen = HashSet::from([entry_path]);
+    let mut remaining = budgets.source_bytes - entry_text.len();
+    let mut tasks = Vec::new();
+    for path in task_paths {
+        let resolved = fs::canonicalize(root.join(&path))
+            .map_err(|_| format!("Could not locate task file {path:?}."))?;
+        if !resolved.starts_with(&root)
+            || !fs::metadata(&resolved).is_ok_and(|metadata| metadata.is_file())
+        {
+            return Err(format!(
+                "Task file {path:?} must be a regular file inside the project folder."
+            ));
+        }
+        if !seen.insert(resolved.clone()) {
+            return Err(format!("Task file {path:?} has already been selected."));
+        }
+        let partial_budget = Budgets {
+            source_bytes: remaining,
+            ..budgets.clone()
+        };
+        let text = read_source(&resolved, &partial_budget).map_err(|error| {
+            format!(
+                "Task file {path:?}: {error} Combined source budget: {}.",
+                budget::format_bytes(budgets.source_bytes)
+            )
+        })?;
+        remaining -= text.len();
+        tasks.push(SourceFile { path, text });
+    }
+    Ok(ProjectInput {
+        entry: SourceFile {
+            path: entry,
+            text: entry_text,
+        },
+        tasks,
+    })
+}
+
 fn cli() -> Result<(), String> {
     let budgets = Budgets::default();
     let mut args = env::args_os().skip(1);
     let command = args.next();
-    let run = match command.as_deref().and_then(|s| s.to_str()) {
-        Some("run") => true,
-        Some("check") => false,
-        Some("diagnostics") => {
-            let file = args.next().ok_or(USAGE)?;
-            if args.next().is_some() {
-                return Err(USAGE.into());
-            }
-            let source = read_source(Path::new(&file), &budgets)?;
-            match engine::check_with_budgets(&source, &budgets) {
-                Ok(_) => {
-                    println!("{{\"diagnostics\":[],\"passed\":true}}");
-                    return Ok(());
-                }
-                Err(message) => {
-                    println!("{}", diagnostic_json(&source, &message));
-                    return Ok(());
-                }
-            }
-        }
+    let command = match command.as_deref().and_then(|s| s.to_str()) {
+        Some("run") => "run",
+        Some("check") => "check",
+        Some("diagnostics") => "diagnostics",
         Some("demo") if args.len() == 0 => {
             return engine::check(include_str!("../examples/quiz.vilok"))?
                 .run(&mut io::stdin().lock(), &mut io::stdout().lock());
@@ -104,7 +278,7 @@ fn cli() -> Result<(), String> {
         Some("demo") => return Err(USAGE.into()),
         Some("--help" | "-h") => {
             println!(
-                "ViLok {}\nCommands:\n  demo\n  check <file.vilok>\n  diagnostics <file.vilok>\n  run <file.vilok>",
+                "ViLok {}\nCommands:\n  demo\n  check <file.vilok>\n  diagnostics <file.vilok>\n  run <file.vilok>\nAdd --tasks <relative/file.vilok> after a program path (repeat for additional task files).",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
@@ -131,16 +305,26 @@ fn cli() -> Result<(), String> {
         Some(_) => return Err(format!("Unknown command. {USAGE}")),
         _ => return Err(USAGE.into()),
     };
-    let file = args.next().ok_or(USAGE)?;
-    if args.next().is_some() {
-        return Err(USAGE.into());
+    let entry = PathBuf::from(args.next().ok_or(USAGE)?);
+    let project = project_input(entry, args, &budgets)?;
+    let checked = project.check(&budgets);
+    if command == "diagnostics" {
+        match checked {
+            Ok(_) => println!("{{\"diagnostics\":[],\"passed\":true}}"),
+            Err(message) => println!("{}", project.diagnostic_json(&message)),
+        }
+        return Ok(());
     }
-    let source = read_source(Path::new(&file), &budgets)?;
-    let program = engine::check_with_budgets(&source, &budgets)?;
-    if run {
-        program.run_with_budgets(&mut io::stdin().lock(), &mut io::stdout().lock(), &budgets)?;
+    let program = checked.map_err(|message| project.error(message))?;
+    if command == "run" {
+        program
+            .run_with_budgets(&mut io::stdin().lock(), &mut io::stdout().lock(), &budgets)
+            .map_err(|message| project.error(message))?;
     } else {
         println!("Check passed. No steps ran.");
+        for file in &project.tasks {
+            println!("Included task file: {:?}", file.path);
+        }
     }
     Ok(())
 }

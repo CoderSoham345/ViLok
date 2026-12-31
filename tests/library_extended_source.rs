@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 //! Candidate catalog 1.1.0: `math.*`, `stats.*` and the added `text.*` calls.
+//! Eight are on whenever the pure library is enabled (see `library_approved_extra_source.rs`);
+//! this example also uses the sixteen that stay behind the opt-in.
 //! Runs in CI through `cargo test --locked --all-features`; ordinary builds
-//! must keep rejecting these names before any step runs.
+//! must keep rejecting the opt-in names before any step runs.
 use std::process::Command;
 
 const SOURCE: &str = include_str!("../docs/design/library-extension-source.vilok");
@@ -54,7 +56,7 @@ fn example_matches_natively_and_in_the_playground_or_is_rejected() {
         assert!(!web.ok);
         assert!(web.output.is_empty());
         if cfg!(feature = "candidate-library") {
-            assert!(web.message.contains("catalog 1.0.0"), "{}", web.message);
+            assert!(web.message.contains("catalog 1.2.0"), "{}", web.message);
         }
     }
 }

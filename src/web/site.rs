@@ -326,8 +326,16 @@ fn build_homepage() -> String {
       <div class="container grid-2">
         <div>
           <h2>Current status &amp; next steps</h2>
-          <p style="color:var(--text-muted);">ViLok {VERSION} is a working terminal and browser preview with the approved 0.3 language rules. You can store text and signed whole numbers, use <code>+</code>, <code>-</code> and <code>*</code> with brackets, join values with <code>with</code>, ask questions, compare with words, combine checks with <code>and</code>/<code>or</code>, and repeat steps.</p>
-          <div class="callout">Planned features like decimals, division, file permissions, lists, and simple desktop windows are <strong>not implemented yet</strong>. See the <a href="/roadmap/">roadmap</a> for current rules and approved next steps.</div>
+          <p style="color:var(--text-muted);">ViLok {VERSION} is a working terminal and browser preview. The sections below distinguish features that are approved and implemented from proposals still under discussion.</p>
+          <div class="callout callout-ok">
+            <span class="card-meta">AVAILABLE NOW</span>
+            <p>Approved and implemented in normal builds: the core language, exact decimal arithmetic, bounded lists and records, typed tasks, iteration and list processing, text operations, structured failures, and bounded collections including arrays, matrices, dictionaries, tables, tuples, sets and queues.</p>
+          </div>
+          <div class="callout">
+            <span class="card-meta">PROPOSED / EXPERIMENTAL</span>
+            <p>Unapproved extensions include general yes/no expressions, additional type inspection and conversion rules, and other candidate language operations. Working prototypes do not necessarily represent approved language features.</p>
+          </div>
+          <p>File commands and desktop windows remain disabled. See the <a href="/roadmap/">roadmap</a> for project direction and upcoming work.</p>
         </div>
         <div class="card">
           <h3>Ready to contribute?</h3>
@@ -633,36 +641,120 @@ fn build_community_page() -> String {
 
 fn build_contribute_page() -> String {
     let body = format!(
-        r#"<section class="page-hero"><div class="container">
+        r##"<section class="page-hero"><div class="container">
       <h1>Contribute &amp; AI-assisted development</h1>
-      <p>Help build ViLok, or copy our compact prompt to write valid ViLok scripts using the approved 0.3 rules with ChatGPT, Claude, Gemini, or GitHub Copilot.</p>
+      <p>Start with one small, reviewed change. Choose a track below, check how assignment and review work, and use the static links to find an unclaimed GitHub issue.</p>
+      <nav class="card-actions" aria-label="First contribution steps">
+        <a class="btn btn-primary btn-sm" href="#choose-track">1. Choose a track</a>
+        <a class="btn btn-sm" href="#assignment-review">2. Assignment &amp; review</a>
+        <a class="btn btn-sm" href="#boundaries">3. Project boundaries</a>
+        <a class="btn btn-sm" href="#ai-workflow">4. AI prompt</a>
+      </nav>
     </div></section>
-    <section class="section"><div class="container grid-2">
-      <article class="card">
-        <h3>Copyable AI prompt</h3>
-        <p>No API keys or built-in paid AI services required. Paste this into your preferred AI chat, describe your goal, then validate the output in the <a href="/playground/">Playground</a> or with <code>vilok check</code>.</p>
-        {}
-        <p style="font-size:13px;">Reminder: never share passwords, credentials, or private files with external AI tools.</p>
-      </article>
-      <article class="card">
-        <h3>Contributing code &amp; docs</h3>
-        <p>Pick an unclaimed task on the <a href="{BOARD_URL}" target="_blank" rel="noopener noreferrer">project board</a>, work on one branch per issue, and run all checks before opening a PR:</p>
-        {}
-        <div class="card-actions">
-          <a class="btn btn-primary btn-sm" href="{REPO_URL}/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Read CONTRIBUTING.md</a>
-          <a class="btn btn-sm" href="{REPO_URL}/issues" target="_blank" rel="noopener noreferrer">Open issues</a>
-        </div>
-      </article>
-    </div></section>"#,
-        code_block(AI_PROMPT_TEMPLATE, "text"),
+    <section class="section" id="choose-track" aria-labelledby="choose-track-heading"><div class="container">
+      <h2 id="choose-track-heading">1. Choose a track</h2>
+      <p>Pick an area that matches what you want to practice. Every issue list opens directly on GitHub with no sign-in or live API fetching on this site.</p>
+      <div class="grid-3">
+        <article class="card">
+          <span class="card-meta">DOCS</span>
+          <h3>Docs &amp; guides</h3>
+          <p>Clarify wording, fix broken links, or improve beginner guides in <code>docs/</code> using the current language rules.</p>
+          <div class="card-actions">
+            <a class="btn btn-primary btn-sm" href="{REPO_URL}/issues?q=is%3Aissue%20is%3Aopen%20label%3Adocumentation" target="_blank" rel="noopener noreferrer">Docs issues</a>
+            <a class="btn btn-sm" href="/docs/guide/">Language guide</a>
+          </div>
+        </article>
+        <article class="card">
+          <span class="card-meta">EXAMPLES</span>
+          <h3>Examples</h3>
+          <p>Add or check beginner <code>.vilok</code> programs under <code>examples/</code> and verify them with <code>vilok check</code>.</p>
+          <div class="card-actions">
+            <a class="btn btn-primary btn-sm" href="{REPO_URL}/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22" target="_blank" rel="noopener noreferrer">Good first issues</a>
+            <a class="btn btn-sm" href="/examples/">Example gallery</a>
+          </div>
+        </article>
+        <article class="card">
+          <span class="card-meta">RUST / WASM UI</span>
+          <h3>Website &amp; Rust UI</h3>
+          <p>Improve static pages in <code>src/web/</code>, shared styles in <code>website/</code>, or the Rust/WASM interface in <code>web-ui/</code>.</p>
+          <div class="card-actions">
+            <a class="btn btn-primary btn-sm" href="{REPO_URL}/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22" target="_blank" rel="noopener noreferrer">Help wanted</a>
+            <a class="btn btn-sm" href="{REPO_URL}/issues?q=is%3Aissue%20is%3Aopen%20label%3Aaccessibility" target="_blank" rel="noopener noreferrer">Accessibility</a>
+          </div>
+        </article>
+      </div>
+      <nav class="card-actions" aria-label="Difficulty labels and project board">
+        <a class="btn btn-sm" href="{BOARD_URL}" target="_blank" rel="noopener noreferrer">Project board</a>
+        <a class="btn btn-sm" href="{REPO_URL}/labels/level%201" target="_blank" rel="noopener noreferrer">Level 1 (beginner)</a>
+        <a class="btn btn-sm" href="{REPO_URL}/labels/level%202" target="_blank" rel="noopener noreferrer">Level 2 (intermediate)</a>
+        <a class="btn btn-sm" href="{REPO_URL}/labels/level%203" target="_blank" rel="noopener noreferrer">Level 3 (advanced)</a>
+      </nav>
+      <p style="font-size:13px; margin-top:12px;">Participation note: there are no point guarantees. Labels and merges reflect real reviewed work decided by maintainers.</p>
+    </div></section>
+    <section class="section section-alt" id="assignment-review" aria-labelledby="assignment-review-heading"><div class="container">
+      <h2 id="assignment-review-heading">2. How assignment &amp; review work</h2>
+      <div class="grid-2">
+        <article class="card">
+          <h3>Before and after you edit</h3>
+          <ol>
+            <li>Read the issue, latest comments, open pull requests, <a href="/docs/state/">current state</a>, and <a href="/docs/decisions/">decisions</a>.</li>
+            <li>Comment with a short plan and ask for assignment before starting. Coordinate if someone else is already working on it.</li>
+            <li>Fork the repository and create one branch per issue from up-to-date <code>main</code> (for example, <code>work/123-short-name</code>).</li>
+            <li>Run the checks on the right, keep generated output out of Git, and open a PR linking <code>Closes #123</code>.</li>
+            <li>Explain what changed, list checks actually run and any limits, disclose AI assistance, and wait for maintainer review and the three-platform CI checks.</li>
+          </ol>
+          <div class="card-actions">
+            <a class="btn btn-primary btn-sm" href="{REPO_URL}/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Read CONTRIBUTING.md</a>
+            <a class="btn btn-sm" href="{REPO_URL}/issues" target="_blank" rel="noopener noreferrer">All open issues</a>
+          </div>
+        </article>
+        <article class="card">
+          <h3>Local checks</h3>
+          <p>Run these from the repository root before opening a pull request:</p>
+          {}
+          <p style="font-size:13px; margin-top:12px;">For website or playground changes, also run <code>vilok-web website-build</code> and <code>website-test</code> as listed in <code>CONTRIBUTING.md</code>.</p>
+        </article>
+      </div>
+    </div></section>
+    <section class="section" id="boundaries" aria-labelledby="boundaries-heading"><div class="container">
+      <h2 id="boundaries-heading">3. Project boundaries</h2>
+      <div class="callout" role="note">
+        <ul>
+          <li><strong>Maintainer decisions:</strong> new syntax, permissions, dependencies, and licensing require Sajid&rsquo;s decision.</li>
+          <li><strong>No tracked JavaScript/TypeScript:</strong> keep the website and playground on the existing Rust/WASM UI with official branding.</li>
+          <li><strong>Privacy &amp; static hosting:</strong> no sign-in, analytics, trackers, external services, or live GitHub API fetching.</li>
+          <li><strong>Safety &amp; review:</strong> script file and network commands remain disabled until permission checks are implemented and tested. Automated checks assist review; maintainers decide merges and labels.</li>
+        </ul>
+      </div>
+    </div></section>
+    <section class="section section-alt" id="ai-workflow" aria-labelledby="ai-workflow-heading"><div class="container">
+      <h2 id="ai-workflow-heading">4. AI-assisted workflow</h2>
+      <div class="grid-2">
+        <article class="card">
+          <h3>Copyable AI prompt</h3>
+          <p>No API keys or built-in paid AI services required. Paste this into your preferred AI chat, describe your goal, then validate the output in the <a href="/playground/">Playground</a> or with <code>vilok check</code>.</p>
+          {}
+          <p style="font-size:13px;">Reminder: never share passwords, credentials, or private files with external AI tools.</p>
+        </article>
+        <article class="card">
+          <h3>Using AI on contributions</h3>
+          <p>AI-assisted pull requests are welcome when you disclose the tool in the PR, understand the entire diff, run the relevant checks yourself, and respond to review feedback.</p>
+          <div class="card-actions">
+            <a class="btn btn-sm" href="/community/">Community links</a>
+            <a class="btn btn-sm" href="/roadmap/">Roadmap</a>
+          </div>
+        </article>
+      </div>
+    </div></section>"##,
         code_block(
-            "cargo fmt --check\ncargo clippy --locked --all-targets -- -D warnings\ncargo test --locked\ncargo build --release --locked\ncargo run -- check examples/shopping.vilok",
+            "cargo fmt --check\ncargo clippy --locked --all-targets -- -D warnings\ncargo test --locked\ncargo build --locked --release\ncargo run -- check examples/shopping.vilok",
             "sh"
-        )
+        ),
+        code_block(AI_PROMPT_TEMPLATE, "text")
     );
     layout(
         "Contribute & AI Workflow — ViLok",
-        "Contribute to ViLok and use any AI assistant effectively with ViLok.",
+        "Guided first-contribution path, project boundaries, and AI workflow for ViLok.",
         "/contribute/",
         &body,
     )

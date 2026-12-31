@@ -1,14 +1,20 @@
-# Pure library extension: catalog 1.1.0 candidate
+# Pure library extension: catalog 1.1.0
 
-> **Status:** Candidate. Implemented in the shared Rust interpreter and tested,
-> but not approved. Ordinary builds keep the approved [catalog 1.0.0](pure-library-source.md)
-> unchanged. A host opts in with the `candidate-library-extended` Cargo
-> feature; without it every name below is an unknown function at check time,
-> before any step runs. Part of #214.
+> **Status:** Partly on. Eight calls that add new meaning are part of
+> catalog 1.1.0 and work in every build with the pure library enabled:
+> `math.truncate`, `math.factorial`, `math.combinations`,
+> `math.permutations`, `stats.product`, `stats.variance`,
+> `stats.sample_variance` and `text.reverse`. The other sixteen repeat
+> wording the core already has (see the table below), so they stay
+> candidates: a host opts in with the `candidate-library-extended` Cargo
+> feature, and without it those names are unknown at check time, before any
+> step runs. [Runnable example of the eight](library-approved-extra.vilok).
+> Part of #214.
 
 The extension adds 24 functions in three groups: exact number helpers
 (`math`), statistics over number lists (`stats`) and more text helpers
-(`text`). They use the approved call form and nothing else:
+(`text`). They use the approved call form and nothing else. This first
+sample uses three opt-in aliases, so it needs `candidate-library-extended`:
 
 ```vilok
 set side to library math.square_root using 2, 4
@@ -17,15 +23,22 @@ set average to library stats.mean using scores
 set parts to library text.split using "tea,milk,sugar", ","
 ```
 
-Try the [runnable example](library-extension-source.vilok):
+Try the [runnable example](library-extension-source.vilok). It also uses
+opt-in aliases, so build with the feature:
 
 ```sh
-cargo run --features candidate-library-extended -- run docs/design/library-extension-source.vilok
+cargo run --locked --features candidate-library-extended -- check docs/design/library-extension-source.vilok
+cargo run --locked --features candidate-library-extended -- run docs/design/library-extension-source.vilok
 ```
 
-To approve the catalog for ordinary builds, add `candidate-library-extended`
-to the `default` feature list in `Cargo.toml` and record the decision in
-[decisions.md](../decisions.md).
+The eight approved calls need no feature and have their own
+[example](library-approved-extra.vilok): `cargo run --locked -- run docs/design/library-approved-extra.vilok`.
+
+To approve one of the sixteen aliases, add its name to `APPROVED_EXTRA` in
+[the catalog](../../src/engine/library.rs), remove it from the table below,
+update the tests and record the decision in [decisions.md](../decisions.md).
+Do not add `candidate-library-extended` to the `default` features: that would
+switch on all sixteen at once.
 
 ## Same rules as catalog 1.0.0
 
@@ -45,6 +58,7 @@ to the `default` feature list in `Cargo.toml` and record the decision in
 Like catalog 1.0.0, which already has `text.length` beside `length of`, some
 entries give a qualified library name to something the core can already say.
 They return the same result, so a reviewer can keep or drop them as a group.
+All sixteen calls in this table are still off in ordinary builds.
 
 | Library call | Existing wording | Status of the wording |
 | --- | --- | --- |
@@ -69,7 +83,8 @@ whole-number gcd, lcm, sign, parity and divisibility (#225).
 
 ## Math
 
-All inputs and results are ordinary exact Numbers.
+All inputs and results are ordinary exact Numbers. The input descriptions
+name the parameters; they do not introduce new kinds.
 
 | Function | Inputs | Result |
 | --- | --- | --- |
@@ -96,10 +111,30 @@ All inputs and results are ordinary exact Numbers.
   numbers with `0 <= k <= n`. Every step is checked, so a result above the
   Number range fails instead of wrapping.
 
+Run a small example covering every math function. It includes opt-in aliases
+such as `math.absolute`, so it needs `candidate-library-extended`:
+
+```vilok
+show library math.absolute using -3
+show library math.floor using 1.5
+show library math.ceiling using 1.5
+show library math.truncate using -1.5
+show library math.minimum using 3, 5
+show library math.maximum using 3, 5
+show library math.power using 2, 3
+show library math.square_root using 2, 4
+show library math.factorial using 5
+show library math.combinations using 5, 2
+show library math.permutations using 5, 2
+```
+
+Expected: `3`, `1`, `2`, `-1`, `3`, `5`, `8`, `1.4142`,
+`120`, `10`, `20`.
+
 ## Statistics
 
-Inputs are lists of numbers. Median, percentile, spread and modes already
-have approved source wording (`median of scores` and so on), so they are not
+Inputs are lists of numbers; all results are ordinary numbers. Median,
+percentile, spread and modes already have approved source wording (`median of scores` and so on), so they are not
 repeated in the library.
 
 | Function | Inputs | Result |
@@ -128,6 +163,23 @@ repeated in the library.
 - For standard deviation, take the square root of the variance:
   `library math.square_root using spread, 4`.
 
+This sample uses one existing numeric list for every statistics call. It
+includes opt-in aliases such as `stats.sum`, so it needs
+`candidate-library-extended`:
+
+```vilok
+set scores to list of 1, 2, 3
+show library stats.sum using scores
+show library stats.product using scores
+show library stats.mean using scores
+show library stats.minimum using scores
+show library stats.maximum using scores
+show library stats.variance using scores
+show library stats.sample_variance using scores
+```
+
+Expected: `6`, `6`, `2`, `1`, `3`, `0.6666666667`, `1`.
+
 ## Text
 
 These add to the approved `text.*` functions and follow the same Unicode
@@ -136,12 +188,12 @@ never normalize text or change its case.
 
 | Function | Inputs | Result |
 | --- | --- | --- |
-| `text.reverse` | text | the characters in reverse order |
-| `text.repeat` | text, count | the text repeated a whole number of times |
-| `text.count` | text, search text | non-overlapping matches |
-| `text.replace` | text, old, new | every literal match of `old` replaced |
-| `text.split` | text, separator | list of pieces, keeping empty pieces |
-| `text.join` | list of text, separator | one text with the separator between items |
+| `text.reverse` | text | text (reverse scalar order) |
+| `text.repeat` | text, number (count) | text (repeated a whole number of times) |
+| `text.count` | text, text (search) | number (non-overlapping matches) |
+| `text.replace` | text, text (old), text (new) | text (every literal match replaced) |
+| `text.split` | text, text (separator) | list of text (keeping empty pieces) |
+| `text.join` | list of text, text (separator) | text (separator between items) |
 
 - `text.reverse` reverses Unicode scalar values. A letter written with a
   separate combining mark, such as many Bangla or Hindi vowel signs, can
@@ -154,15 +206,38 @@ never normalize text or change its case.
   so a piece with a tab or other control character fails. Empty pieces are
   kept, so `text.join` with the same separator gives the original text back.
 
+Try the text calls. The sample includes opt-in aliases such as `text.split`,
+so it needs `candidate-library-extended`:
+
+```vilok
+show library text.reverse using "abc"
+show library text.repeat using "ab", 3
+show library text.count using "banana", "an"
+show library text.replace using "a.b", ".", "-"
+set parts to library text.split using "a,,b", ","
+show length of parts
+show library text.join using parts, "+"
+```
+
+Expected: `cba`, `ababab`, `2`, `a-b`, `3`, `a++b`.
+
+The platform and resource rules are shared with
+[the approved catalog](pure-library-source.md#shared-limits-and-verification)
+for all 24 calls. The normal browser build has the eight approved calls and
+not the sixteen opt-in aliases.
+
 ## Tests
 
 - Unit tests for every function, including edges, limits and recoverable
-  versus fatal errors: `src/engine/library_math.rs`,
-  `src/engine/library_stats.rs`, `src/engine/library_text_extra.rs`. They run
+  versus fatal errors: [math](../../src/engine/library_math.rs),
+  [statistics](../../src/engine/library_stats.rs),
+  [text](../../src/engine/library_text_extra.rs). They run
   in every build.
-- Source tests in `tests/library_extended_source.rs` check the example in the
+- [Source tests](../../tests/library_extended_source.rs) check the example in the
   native runner and the playground engine, check-time rejection of wrong
   kinds and arity, `try` recovery without changing inputs, and limits that
   stop the run even inside `try`. With ordinary features the same test
   checks that the names stay unknown and nothing runs. CI runs the feature
   through `cargo test --locked --all-features`.
+- [Documentation example tests](../../tests/library_reference_examples.rs) also
+  run the inline examples with and without the candidate feature.

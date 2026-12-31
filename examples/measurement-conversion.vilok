@@ -1,0 +1,17 @@
+note Convert a fictional length with a fixed number-and-unit tuple.
+note Sample output:
+note Converted length: 250
+note Unit: cm
+set measurement to convert_metres using 2.5
+set converted_length to 0
+set unit to ""
+note Atomic unpack: both existing names are updated together,
+note so the converted number and its unit always stay paired.
+set converted_length, unit from measurement
+show "Converted length:" with converted_length
+show "Unit:" with unit
+
+task convert_metres using metres as number
+set centimetres to metres * 100
+give back tuple of centimetres, "cm"
+end task

@@ -1,0 +1,4 @@
+note This helper can also be shared by other programs.
+task spending_ratio using cap as number, spent as number
+    give back spent / cap
+end task

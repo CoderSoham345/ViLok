@@ -21,6 +21,15 @@ The [complete program](fixed-collections-preview.vilok) allocates five numeric s
 
 Sizes, indices and fills accept one literal or a previously set scalar name. Both axes and array indices start at 1; decimals are accepted only when exactly integral. Use a comma followed by a space between matrix coordinates to avoid ambiguity with grouped numeric literals. A size is evaluated at creation; an array may be empty but neither matrix dimension may be zero. Replacements accept ordinary scalar expressions, including reads from the same collection. Assign a fresh name to define a collection; use indexed updates rather than redeclaring it. Ordinary lists remain resizable and keep their existing syntax.
 
+An array uses the same existing `for each score in scores` / `end for`
+collection loop as a list. Each visit produces the element in increasing
+one-based position order; a zero-length array produces no visits. The item
+is loop-local. The array must stay unchanged during the loop (including
+nested loops). Update other arrays, or replace an entry in the source after
+the loop. The loop shares the ordinary list work budget and does not create
+a second collection. Matrices still require explicit row and column reads.
+[Run the fixed-array report](fixed-array-iteration.vilok).
+
 ## Bounds and ownership
 
 Matrix shape validation uses the prototype’s per-axis limits (1,024 each) and checked product, further restricted by the engine’s per-collection limit (10,000 total entries). Arrays share that 10,000-entry limit. Text arrays preflight the logical UTF-8 bytes of the fill across all slots (256 KiB per collection). Their immutable text data may share storage internally but changing a slot never changes another slot.

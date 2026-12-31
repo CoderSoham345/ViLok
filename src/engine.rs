@@ -405,8 +405,6 @@ struct TaskDefinition<'a> {
     parameters: Vec<TaskParameter<'a>>,
     return_kind: Kind,
     body: Program<'a>,
-    return_value: Expression<'a>,
-    return_line: usize,
 }
 
 struct ProcedureDefinition<'a> {
@@ -1916,20 +1914,9 @@ impl<'a> Run<'a, '_> {
             if let BlockFlow::Return(value) = flow {
                 return Ok(value);
             }
-            self.count(task.return_line)?;
-            let completed = self.completed;
-            let value = task
-                .return_value
-                .evaluate(&self.values, self.value_limit, &self.list_budget)
-                .map_err(|fault| Fault {
-                    why: format!(
-                        "Line {}: {} Steps completed: {completed}.",
-                        task.return_line, fault.why
-                    ),
-                    skippable: fault.skippable,
-                })?;
-            self.completed += 1;
-            Ok(value)
+            Err(Fault::from(
+                "A checked returning task finished without giving back a value.",
+            ))
         });
         self.task_depth -= 1;
         self.task_frame = caller_task_frame;
@@ -2144,16 +2131,17 @@ impl<'a> Run<'a, '_> {
         };
         match action {
             Action::ForEach(name, list_name, body) => {
-                let Some(Value::List(list)) = self.values.get(list_name) else {
-                    unreachable!("check requires a list here")
-                };
-                let list = Rc::clone(list);
+                let source = self
+                    .values
+                    .get(list_name)
+                    .expect("checked loop source")
+                    .clone();
                 enum VisitFlow {
                     Break,
                     Return(Value),
                     Fault(Fault),
                 }
-                let result = list.borrow().try_for_each(|item| {
+                let visit = |item: &ListElement| {
                     self.set_value(name, value_from_list_element(item.clone()))
                         .map_err(|why| VisitFlow::Fault(why.into()))?;
                     match self.block(body).map_err(VisitFlow::Fault)? {
@@ -2161,7 +2149,12 @@ impl<'a> Run<'a, '_> {
                         BlockFlow::Break => Err(VisitFlow::Break),
                         BlockFlow::Return(value) => Err(VisitFlow::Return(value)),
                     }
-                });
+                };
+                let result = match source {
+                    Value::List(list) => list.borrow().try_for_each(visit),
+                    Value::Fixed(array) => array.borrow().try_for_each(visit),
+                    _ => unreachable!("check requires a list or fixed array here"),
+                };
                 self.values.remove(name);
                 match result {
                     Ok(()) => {}
@@ -2444,20 +2437,9 @@ impl<'a> Run<'a, '_> {
                     if let BlockFlow::Return(value) = flow {
                         return Ok(value);
                     }
-                    self.count(task.return_line)?;
-                    let completed = self.completed;
-                    let value = task
-                        .return_value
-                        .evaluate(&self.values, self.value_limit, &self.list_budget)
-                        .map_err(|fault| Fault {
-                            why: format!(
-                                "Line {}: {} Steps completed: {completed}.",
-                                task.return_line, fault.why
-                            ),
-                            skippable: fault.skippable,
-                        })?;
-                    self.completed += 1;
-                    Ok(value)
+                    Err(Fault::from(
+                        "A checked returning task finished without giving back a value.",
+                    ))
                 });
                 self.task_depth -= 1;
                 self.task_frame = caller_task_frame;
@@ -3021,7 +3003,39 @@ pub fn check(source: &str) -> Result<Program<'_>, String> {
 /// The length check runs before parsing, so an oversized source never runs.
 pub fn check_with_budgets<'a>(source: &'a str, budgets: &Budgets) -> Result<Program<'a>, String> {
     budget::validate_source_len(source.len(), budgets)?;
-    parser::check(source)
+    parser::check_project(source, &[])
+}
+
+/// Maximum additional task files accepted by the explicit host composition API.
+pub const MAX_PROJECT_TASK_FILES: usize = 64;
+
+/// Check one entry program together with task-only sources chosen by the host.
+///
+/// This is an in-memory composition API, not a file or import capability. No
+/// paths are read, no source selects other sources, and the existing task,
+/// kind and execution rules still apply once to the combined program. Error
+/// line numbers count the entry source followed by each task source in order.
+/// The same total source budget applies to all files, including BOMs.
+pub fn check_project_with_budgets<'a>(
+    source: &'a str,
+    task_sources: &[&'a str],
+    budgets: &Budgets,
+) -> Result<Program<'a>, String> {
+    if task_sources.len() > MAX_PROJECT_TASK_FILES {
+        return Err(format!(
+            "Choose at most {MAX_PROJECT_TASK_FILES} task files. No steps ran."
+        ));
+    }
+    let mut remaining = budgets.source_bytes;
+    for part in std::iter::once(source).chain(task_sources.iter().copied()) {
+        remaining = remaining.checked_sub(part.len()).ok_or_else(|| {
+            budget::SourceError::TooLarge {
+                limit: budgets.source_bytes,
+            }
+            .to_string()
+        })?;
+    }
+    parser::check_project(source, task_sources)
 }
 
 impl<'a> Program<'a> {

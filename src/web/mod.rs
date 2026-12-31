@@ -1,4 +1,5 @@
 pub mod content;
+pub mod find;
 pub mod highlight;
 pub mod play;
 

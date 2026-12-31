@@ -416,6 +416,10 @@ main {
   padding: var(--space-6) 0;
 }
 
+section[id] {
+  scroll-margin-block-start: 76px;
+}
+
 .section-alt {
   background: var(--bg-elevated);
   border-top: 1px solid var(--border);
@@ -538,6 +542,10 @@ main {
   position: sticky;
   top: 76px;
   font-size: 14px;
+  min-width: 0;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .docs-nav-group {
@@ -559,6 +567,7 @@ main {
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .docs-sidebar a:hover,
@@ -732,7 +741,13 @@ th {
     grid-template-columns: 200px minmax(0, 1fr);
   }
   .docs-toc {
-    display: none;
+    position: static;
+    order: -1;
+    grid-column: 1 / -1;
+    max-height: none;
+    overflow-y: visible;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-3);
   }
 }
 
@@ -747,6 +762,8 @@ th {
 
   .docs-sidebar {
     position: static;
+    max-height: none;
+    overflow-y: visible;
     border-bottom: 1px solid var(--border);
     padding-bottom: var(--space-4);
   }

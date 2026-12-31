@@ -1,0 +1,8 @@
+note Reusable money calculations; this file has no main steps.
+task remaining_budget using cap as number, spent as number
+    give back cap - spent
+end task
+task percentage_used using cap as number, spent as number
+    set ratio to spending_ratio using cap, spent
+    give back ratio * 100
+end task
