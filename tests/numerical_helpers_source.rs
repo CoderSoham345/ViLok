@@ -134,3 +134,47 @@ end try"#
         b"coefficient limit\nsample limit\nsequence limit\n"
     );
 }
+
+#[test]
+#[cfg(feature = "candidate-numerical-helpers")]
+fn trapezoidal_integral_zero_and_negative_spacing_are_well_defined() {
+    // samples = [1, 2, 3, 4]: total = 0.5*1 + 2 + 3 + 0.5*4 = 7.5.
+    // spacing = 0 always yields exactly 0, whatever the samples.
+    // spacing = -1 yields the exact negation of the spacing = 1 result.
+    let source = r#"set samples to list of 1, 2, 3, 4
+show library numerics.trapezoidal_integral using samples, 1
+show library numerics.trapezoidal_integral using samples, 0
+show library numerics.trapezoidal_integral using samples, -1"#;
+    let result = run(source);
+    assert!(result.ok, "{}", result.message);
+    assert_eq!(result.output, b"7.5\n0\n-7.5\n");
+}
+
+#[test]
+#[cfg(feature = "candidate-numerical-helpers")]
+fn cumulative_work_exhausts_across_repeated_calls_without_a_partial_result() {
+    // Each numerics.sequence call below charges 256 list steps; 5,000 calls
+    // charge 1,280,000, comfortably over the shared run's 1,000,000-step
+    // budget, so the cumulative charge across repeated calls -- not any
+    // single call -- is what must exhaust it. The final "show total" line
+    // must never run: the run should refuse before publishing any output,
+    // rather than printing a partial total.
+    let source = r#"set total to 0
+repeat 5000 times
+    set values to library numerics.sequence using 1, 1, 256
+    set total to total + length of values
+end repeat
+show total"#;
+    let result = run(source);
+    assert!(!result.ok);
+    assert!(
+        result.message.contains("list steps"),
+        "expected the run's list-step budget-exhaustion diagnostic, got: {}",
+        result.message
+    );
+    assert!(
+        result.output.is_empty(),
+        "expected no output once the budget was exhausted partway through the repeated calls, got: {:?}",
+        String::from_utf8_lossy(&result.output)
+    );
+}
