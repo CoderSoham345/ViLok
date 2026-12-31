@@ -91,7 +91,7 @@ pub fn check_module_names<'n>(names: impl Iterator<Item = &'n str>) -> Result<()
     }
     names.sort_unstable();
     for (index, name) in names.iter().enumerate() {
-        if library::GROUPS.contains(name) {
+        if library::enabled_groups().contains(name) {
             return Err(format!(
                 "'{name}' is a built-in library group, so it cannot be a module name. Choose a name like 'my_{name}'. No steps ran."
             ));

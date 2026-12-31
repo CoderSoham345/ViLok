@@ -5,11 +5,15 @@
 
 use crate::{
     budget::Budgets,
-    engine::{self, Module, ModuleProject},
+    engine::{
+        self, Module, ModuleProject,
+        symbols::{AnalysisError, Index, Limits, RenameError},
+    },
 };
 use std::io::Cursor;
 
 const ADD_ONE: &str = "task total using x as number\ngive back x + 1\nend task";
+const SHOW_IT: &str = "task show_it\nshow \"here\"\nend task";
 const ADD_TEN: &str = "task total using x as number\ngive back x + 10\nend task";
 
 fn project<'a>(
@@ -240,9 +244,11 @@ fn unknown_modules_and_tasks_are_named_with_a_suggestion() {
         &[("cat", ADD_ONE), ("car", ADD_TEN)],
         "Unknown module 'cab'. No module with that name was chosen.",
     );
-    // A library name written without 'library' keeps its usual message.
+    // A library name written without 'library' keeps its usual message. With
+    // no library in the build, 'stats' is only an unknown module.
     let why = outcome("set y to stats.product using 1", &[], &modules).unwrap_err();
-    assert!(!why.contains("module"), "{why}");
+    let library = cfg!(feature = "candidate-library");
+    assert_eq!(why.contains("Unknown module 'stats'"), !library, "{why}");
 }
 
 #[test]
@@ -346,12 +352,6 @@ fn module_names_are_checked() {
         ("trip_", "cannot be a module name."),
         ("two.parts", "cannot be a module name."),
         ("set", "cannot be a module name."),
-        ("text", "'text' is a built-in library group"),
-        ("json", "'json' is a built-in library group"),
-        ("csv", "'csv' is a built-in library group"),
-        ("math", "'math' is a built-in library group"),
-        ("stats", "'stats' is a built-in library group"),
-        ("units", "'units' is a built-in library group"),
     ] {
         fails("show 1", &[(name, ADD_ONE)], expected);
     }
@@ -362,6 +362,83 @@ fn module_names_are_checked() {
         "show 1",
         &[("money", ADD_ONE), ("money", ADD_TEN)],
         "Module 'money' was chosen more than once.",
+    );
+}
+
+/// Library groups this build can call, asked through the language itself.
+#[cfg(feature = "candidate-library")]
+#[test]
+fn a_module_cannot_take_an_enabled_library_group() {
+    for name in ["csv", "json", "math", "stats", "text", "units"] {
+        let expected = format!("'{name}' is a built-in library group");
+        fails("show 1", &[(name, ADD_ONE)], &expected);
+    }
+    // Each candidate group is taken exactly when its own feature is on.
+    for (name, on) in [
+        ("pattern", cfg!(feature = "candidate-pattern-matching")),
+        ("uri", cfg!(feature = "candidate-uri-utils")),
+        ("markup", cfg!(feature = "candidate-markup-data")),
+    ] {
+        let entry = format!("do {name}.show_it");
+        if on {
+            let expected = format!("'{name}' is a built-in library group");
+            fails(&entry, &[(name, SHOW_IT)], &expected);
+        } else {
+            shows(&entry, &[(name, SHOW_IT)], "here\n");
+        }
+    }
+    // Only the exact group name is taken.
+    shows("do maths.show_it", &[("maths", SHOW_IT)], "here\n");
+}
+
+/// Without the library those words are free, and a call reaches the module.
+#[cfg(not(feature = "candidate-library"))]
+#[test]
+fn a_module_may_use_a_library_group_name_when_the_library_is_off() {
+    for name in [
+        "csv", "json", "math", "stats", "units", "pattern", "uri", "markup",
+    ] {
+        let entry = format!("do {name}.show_it");
+        shows(&entry, &[(name, SHOW_IT)], "here\n");
+        fails(
+            &entry,
+            &[("money", ADD_ONE)],
+            &format!("Unknown module '{name}'."),
+        );
+    }
+    fails("show 1", &[("text", ADD_ONE)], "cannot be a module name.");
+}
+
+/// Symbol analysis reads one source. It must refuse a qualified name plainly,
+/// and must keep working on ordinary programs in a build with modules.
+#[test]
+fn symbol_analysis_refuses_qualified_names_and_keeps_ordinary_ones() {
+    let list = "set xs to list of 1, 2\n";
+    for step in [
+        "set y to money.total using 1",
+        "set y as number to money.total using 1",
+        "set y to map xs using money.total",
+        "set y to filter xs using money.total",
+        "do money.total using 1",
+    ] {
+        let source = format!("{list}{step}");
+        let error = Index::analyze(&source, Limits::default()).unwrap_err();
+        assert!(
+            matches!(&error, AnalysisError::InvalidSource(why) if why.contains("Unknown module 'money'")),
+            "{step}: {error:?}"
+        );
+    }
+
+    let source = format!("{list}set y to total using 1\nset z to map xs using total\n{ADD_ONE}");
+    let index = Index::analyze(&source, Limits::default()).unwrap();
+    let edits = index.rename_at(2, 10, "add_one").unwrap();
+    assert_eq!(edits.len(), 3, "{edits:?}");
+    for edit in &edits {
+        assert_eq!(&source[edit.span.byte_start..edit.span.byte_end], "total");
+    }
+    assert_eq!(
+        index.rename_at(2, 10, "money.total"),
+        Err(RenameError::InvalidIdentifier)
     );
 }
 

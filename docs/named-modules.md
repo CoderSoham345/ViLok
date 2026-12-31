@@ -39,12 +39,18 @@ for mistakes without running any steps.
 - A value can have the same name as a module, or as a task in another module.
   `goods` alone is a value; `goods.total` is always a task.
 - A module name follows the ordinary name rule and has at most 64 letters. The
-  library group names `csv`, `json`, `math`, `stats`, `text` and `units` are
-  taken.
+  library groups the build can call are taken: `csv`, `json`, `math`, `stats`,
+  `text` and `units`, plus `pattern`, `uri` and `markup` when their candidate
+  features are on. A build without `candidate-library` has no library groups, so
+  there `math` is an ordinary name. `text` stays a reserved word everywhere.
 - Inputs, return kinds and recursion are checked across modules before any step
   runs. Tasks keep private values, copied inputs and the same run limits.
 - All files share one source budget. A project has at most 64 tasks, and at most
   64 task files and modules in total.
+
+Symbol lookup and rename (`vilok::engine::symbols`) read one source and know
+nothing about modules. A source that calls `goods.total` is reported as invalid
+there; it gets no references and no rename edits.
 
 A Rust host can do the same with text already in memory, using
 `vilok::engine::ModuleProject`. It opens no files. Keep the `ModuleProject`

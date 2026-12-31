@@ -88,7 +88,11 @@ fn module_reference_problem(names: &Names<'_>, word: &str) -> Option<String> {
     }
     let (module, task) = word.split_once('.')?;
     let long = module.len() > 64 || task.len() > 64;
-    if long || !is_valid_name(module) || !is_valid_name(task) || library::GROUPS.contains(&module) {
+    if long
+        || !is_valid_name(module)
+        || !is_valid_name(task)
+        || library::enabled_groups().contains(&module)
+    {
         return None;
     }
     if names.module == Some(module) {

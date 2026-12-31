@@ -239,7 +239,6 @@ mod opted_in {
                 "Module 'money' was chosen more than once.",
             ),
             (vec!["--module", "Money=a.vilok"], "cannot be a module name"),
-            (vec!["--module", "math=a.vilok"], "built-in library group"),
             (
                 vec!["--module", "a=big.vilok", "--module", "b=huge.vilok"],
                 "Combined source budget: 1 MiB",
@@ -250,6 +249,15 @@ mod opted_in {
             assert!(!out.status.success(), "{args:?}");
             assert!(out.stdout.is_empty(), "{args:?}");
             assert!(why.contains(expected), "{args:?}: {why}");
+        }
+        // Library groups are taken only in a build that can call the library.
+        let out = folder.vilok("run", &["--module", "math=a.vilok"]);
+        let why = text(&out.stderr);
+        if cfg!(feature = "candidate-library") {
+            assert!(!out.status.success());
+            assert!(why.contains("built-in library group"), "{why}");
+        } else {
+            assert!(!why.contains("library"), "{why}");
         }
         let many = ["--module", "money=a.vilok"].repeat(65);
         let why = text(&folder.vilok("run", &many).stderr);
