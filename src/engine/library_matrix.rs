@@ -472,14 +472,16 @@ fn inverse_values(
             )?);
         }
     }
-    eliminate(&mut rows, size, places, budget)?;
+    eliminate(&mut rows, size, budget)?;
     let mut result = Vec::new();
     result
         .try_reserve_exact(size.saturating_mul(size))
         .map_err(|_| Fault::from("Could not reserve inverse result."))?;
-    for row in rows {
+    for (index, row) in rows.into_iter().enumerate() {
+        let diagonal = row[index].clone();
         for value in &row[size..] {
-            result.push(narrow(&round_wide(value, places, budget)?, budget)?);
+            let quotient = wide_div(value, &diagonal, places, budget)?;
+            result.push(narrow(&round_wide(&quotient, places, budget)?, budget)?);
         }
     }
     Ok(result)
@@ -514,51 +516,55 @@ fn solve_values(
     }
     charge(budget, shape_work(size, size + 1, size.saturating_mul(3))?)?;
     let mut rows = wide_matrix(&augmented, size, size + 1, budget)?;
-    eliminate(&mut rows, size, places, budget)?;
+    eliminate(&mut rows, size, budget)?;
     rows.into_iter()
-        .map(|row| narrow(&round_wide(&row[size], places, budget)?, budget))
+        .enumerate()
+        .map(|(index, row)| {
+            let quotient = wide_div(&row[size], &row[index], places, budget)?;
+            narrow(&round_wide(&quotient, places, budget)?, budget)
+        })
         .collect()
 }
 
-fn eliminate(
-    rows: &mut [Vec<Wide>],
-    columns: usize,
-    places: usize,
-    budget: &EvalBudget,
-) -> Result<(), Fault> {
+/// Fraction-free (Bareiss) full Gauss-Jordan reduction: eliminates every column
+/// using only exact integer-style arithmetic (multiply, subtract, and an exact
+/// division by the previous pivot that is checked to have no remainder), so no
+/// rounding occurs until the caller performs a single final division of each
+/// augmented entry by its row's diagonal value. Rounding at every intermediate
+/// pivot step (as this function used to do) compounds error across steps and
+/// can silently return a substantially wrong result; see the regression test
+/// `inverse_and_solve_avoid_incremental_rounding_error`.
+fn eliminate(rows: &mut [Vec<Wide>], columns: usize, budget: &EvalBudget) -> Result<(), Fault> {
     let width = rows.first().map_or(0, Vec::len);
     let zero = wide_zero(budget)?;
-    let one = wide_one(budget)?;
+    let mut previous = wide_one(budget)?;
     for column in 0..columns {
         let pivot_index = (column..rows.len())
             .find(|&row| rows[row][column] != zero)
-            .ok_or_else(|| Fault::skippable("The matrix is singular at the selected precision."))?;
+            .ok_or_else(|| Fault::skippable("The matrix is singular."))?;
         rows.swap(column, pivot_index);
         let pivot = rows[column][column].clone();
-        for cell in &mut rows[column][column..width] {
-            let value = cell.clone();
-            *cell = wide_div(&value, &pivot, places, budget)?;
-            if value != zero && *cell == zero {
-                return Err(Fault::skippable(
-                    "The requested precision is too low to preserve a nonzero pivot value.",
-                ));
-            }
-        }
-        rows[column][column] = one.clone();
         for row in 0..rows.len() {
             if row == column {
                 continue;
             }
             let factor = rows[row][column].clone();
-            if factor == zero {
-                continue;
-            }
-            for next_column in column..width {
-                let product = wide_mul(&factor, &rows[column][next_column], budget)?;
-                rows[row][next_column] = wide_sub(&rows[row][next_column], &product, budget)?;
+            for next_column in 0..width {
+                if next_column == column {
+                    continue;
+                }
+                let first = wide_mul(&rows[row][next_column], &pivot, budget)?;
+                let second = wide_mul(&factor, &rows[column][next_column], budget)?;
+                let numerator = wide_sub(&first, &second, budget)?;
+                rows[row][next_column] = if column == 0 {
+                    numerator
+                } else {
+                    exact_div(&numerator, &previous, budget)?
+                };
             }
             rows[row][column] = zero.clone();
         }
+        previous = pivot;
     }
     Ok(())
 }
