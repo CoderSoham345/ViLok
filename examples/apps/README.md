@@ -86,6 +86,81 @@ Language features: typed tables, typed numeric dictionaries with computed text
 keys, missing-key recovery through `try`, insertion-ordered key snapshots,
 for-each, exact decimal arithmetic, rounding and a typed reusable task.
 
+## Expense tracker
+
+```sh
+cargo run --locked -- check examples/apps/expense-tracker.vilok
+cargo run --locked -- run examples/apps/expense-tracker.vilok
+```
+
+Choose from a numbered menu to add, list, correct or remove expenses, set a
+budget for a category, see a report, or show everything as CSV. The report lists
+the largest category first with its share of the total, and says how much of each
+budget is left or by how much it was exceeded. Categories ignore capitals and
+outer spaces, so `Food` and `food` count together. A blank category becomes
+`other`.
+
+Amounts run from 0.01 to 1000000 with at most two decimal places, and everything
+is assumed to be in one currency. Removing an expense asks first. Nothing is
+saved when the program closes: choose 7 and copy the CSV lines to keep them.
+
+Example input, one answer per line. The blank line is the blank category:
+
+```text
+1
+Coffee
+Food
+4.5
+1
+Bus pass
+travel
+12
+1
+Lunch
+food
+11.25
+1
+Gum
+
+0.99
+5
+food
+15
+5
+travel
+30
+6
+8
+```
+
+The report it prints:
+
+```text
+REPORT
+food 15.75 (54.8%)
+  OVER budget by 0.75 of 15.00
+travel 12.00 (41.8%)
+   18.00 left of 30.00
+other 0.99 (3.4%)
+Total: 28.74 from 4 expenses
+Largest: Bus pass 12.00
+```
+
+It holds up to 50 expenses and 20 categories, counting categories that only have
+a budget. Descriptions can have up to 40 characters and category names up to 20.
+At a limit it says so, adds nothing and keeps what is there. A category is free
+again once its last expense and its budget are gone.
+
+These limits keep a full tracker well inside one run, but not an endless session:
+the run still ends at 1,000,000 list steps, and nothing typed is kept. A full
+tracker printed 8 reports with the longest accented text and 48 with ordinary
+short words before that happened.
+
+Language features: a typed table with row updates and removal, typed number
+dictionaries for budgets and for counting categories in use, `try` for missing
+keys, typed tasks for checking answers and showing money, `repeat until`, and the
+`csv.format` and `json.format_number` library calls.
+
 ## Verify
 
 ```sh
@@ -96,6 +171,6 @@ cargo test --locked --no-default-features --test practical_apps
 Automated integration checks run the compiled CLI and compare its output with
 the shared playground execution path. They check successful reports, invalid
 answers, ties, zero consumption, entirely deferred loads, partial load use,
-and explicit compatibility builds that opt out of the required table or
-dictionary feature. This does not claim a separate browser UI or persistent
+corrected and removed expenses, budgets, a full expense tracker, and explicit compatibility builds that opt out of a required table,
+dictionary or library feature. This does not claim a separate browser UI or persistent
 storage feature.

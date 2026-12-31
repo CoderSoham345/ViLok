@@ -1,0 +1,27 @@
+set words to split " tea,coffee,water " at ","
+set first_word to item 1 of words
+set cleaned to trimmed first_word
+set label to uppercase of cleaned
+show label
+set scores to list of 1, 2, 5
+add 7 to scores
+replace item 2 of scores with 4
+remove item 3 from scores
+set adjusted to map scores using double
+set passed to filter adjusted using passing
+set report to record
+    label: "Summary"
+    count_value: 0
+    median_value: 0
+end record
+set count_value of report to length of passed
+set median_value of report to median of passed
+show count_value of report
+show median_value of report
+show items 1 through 2 of scores
+task double using score as number
+    give back score * 2
+end task
+task passing using score as number
+    give back score is at least 8
+end task

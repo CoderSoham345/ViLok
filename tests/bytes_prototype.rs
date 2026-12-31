@@ -81,3 +81,12 @@ fn rejects_excessive_decimal_scale() {
         .unwrap_err();
     assert!(err.message.contains("exceeds maximum scale"));
 }
+
+#[test]
+fn prototype_extended_transforms_share_the_existing_byte_type() {
+    let first = ByteSeq::from_utf8_text("A", 1).unwrap();
+    let second = ByteSeq::from_hex("42", 1).unwrap();
+    let joined = first.concat(&second, 2).unwrap();
+    assert_eq!(joined.to_hex(4).unwrap(), "4142");
+    assert_eq!(joined.slice(1, 2, 1).unwrap().to_utf8_text(1).unwrap(), "B");
+}

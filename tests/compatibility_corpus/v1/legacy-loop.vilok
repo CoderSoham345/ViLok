@@ -1,0 +1,12 @@
+keep increment as number to 1
+set total as number to 0
+count from 1 to 5 as place
+    if place is 2
+        skip this item
+    end if
+    if place is 4
+        stop repeating
+    end if
+    set total to total + (place * increment)
+end count
+show total
