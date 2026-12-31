@@ -222,3 +222,68 @@ end try"#;
     assert!(!result.ok, "{}", result.message);
     assert!(result.output.is_empty());
 }
+
+#[cfg(feature = "candidate-matrix-library")]
+#[test]
+fn solve_retains_exact_intermediates_instead_of_rounding_each_pivot_step() {
+    // Regression: eliminate() used to round every normalized pivot row to
+    // `places` decimals at each elimination step, and those roundings
+    // compounded across columns. For A = [[3, 2], [1, 3]], b = [7, 7],
+    // places = 0, the exact integer solution is x = [1, 2]; the old
+    // incremental rounding instead returned the substantially wrong [-1, 3].
+    let source = r#"set a to matrix of 2 rows and 2 columns filled with 0
+set cell 1, 1 of a to 3
+set cell 1, 2 of a to 2
+set cell 2, 1 of a to 1
+set cell 2, 2 of a to 3
+set b to list of 7, 7
+set solution to library matrix.solve using a, b, 0
+show item 1 of solution
+show item 2 of solution"#;
+    let result = vilok::web::play::run(source, "", 4096);
+    assert!(result.ok, "{}", result.message);
+    assert_eq!(result.output, b"1\n2\n");
+}
+
+#[cfg(feature = "candidate-matrix-library")]
+#[test]
+fn inverse_residual_is_within_the_requested_precision() {
+    // A = [[2, 1], [1, 2]] has a repeating-decimal inverse
+    // (1/3 * [[2, -1], [-1, 2]]). Round-tripping A * inverse(A) must land
+    // within the requested rounding tolerance of the identity matrix: the
+    // same bounded-error guarantee demonstrated above for solve, now
+    // demonstrated for inverse with an explicit residual check.
+    let source = r#"set a to matrix of 2 rows and 2 columns filled with 0
+set cell 1, 1 of a to 2
+set cell 1, 2 of a to 1
+set cell 2, 1 of a to 1
+set cell 2, 2 of a to 2
+set inverted to library matrix.inverse using a, 6
+show cell 1, 1 of inverted
+show cell 1, 2 of inverted
+show cell 2, 1 of inverted
+show cell 2, 2 of inverted"#;
+    let result = vilok::web::play::run(source, "", 4096);
+    assert!(result.ok, "{}", result.message);
+    let values: Vec<f64> = result
+        .output
+        .split(|&byte| byte == b'\n')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| std::str::from_utf8(segment).unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(values.len(), 4);
+    let inverted = [[values[0], values[1]], [values[2], values[3]]];
+    let a = [[2.0, 1.0], [1.0, 2.0]];
+    // 1e-6 rounding per entry, propagated through a 2-term dot product.
+    let tolerance = 4.0 * 10f64.powi(-6);
+    for row in 0..2 {
+        for column in 0..2 {
+            let sum: f64 = (0..2).map(|k| a[row][k] * inverted[k][column]).sum();
+            let expected = if row == column { 1.0 } else { 0.0 };
+            assert!(
+                (sum - expected).abs() < tolerance,
+                "residual too large at ({row},{column}): {sum} vs {expected}"
+            );
+        }
+    }
+}
