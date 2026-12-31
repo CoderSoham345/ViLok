@@ -476,6 +476,10 @@ fn inventory_manager_enforces_id_exhaustion_numeric_caps_and_oversized_paste_dra
         "1\nSKU-BIG\nBulk Crate\nwarehouse\n1000000\n1000000\n10\n",
         // Adjusting above max_qty_limit (1000000) is refused without mutating stock
         "4\n1\n1\n",
+        // Extreme positive and extreme negative deltas are rejected BEFORE current_qty + delta
+        // so they cannot overflow or abort the session
+        "4\n1\n9223372036854775807\n",
+        "4\n1\n-9223372036854775808\n",
         // Restore with huge ID (9223372036854775807) that would overflow max_id + 1 -> rejected BEFORE touching stock
         "8\n",
         "id,sku,name,category,quantity,price,reorder\n",
@@ -528,6 +532,14 @@ fn inventory_manager_enforces_id_exhaustion_numeric_caps_and_oversized_paste_dra
         feature = "candidate-library"
     )) {
         assert!(output.contains("Quantity cannot exceed 1000000. Stock unchanged.\n"));
+        assert_eq!(
+            output
+                .matches(
+                    "Enter a non-zero whole number from -1000000 to 1000000. Stock unchanged.\n"
+                )
+                .count(),
+            2
+        );
         assert_eq!(
             output
                 .matches("Restore rejected: ID exceeds maximum limit.\n")

@@ -288,21 +288,25 @@ repeat until done is yes
                 show "No item with ID" with target_id
             otherwise
                 set current_qty to cell quantity of row found_row of stock
-                show "Change amount (positive to restock, negative to sell):"
+                show "Change amount (positive to restock, negative to sell, -1000000 to 1000000):"
                 ask for a number as delta
-                if delta is 0 or round delta to 0 places is not delta
-                    show "Enter a non-zero whole number. Stock unchanged."
+                if delta is 0 or delta is less than (0 - max_qty_limit) or delta is more than max_qty_limit
+                    show "Enter a non-zero whole number from -1000000 to 1000000. Stock unchanged."
                 otherwise
-                    set updated_qty to current_qty + delta
-                    if updated_qty is less than 0
-                        show "Cannot sell more than available stock (" with current_qty with "). Stock unchanged."
+                    if round delta to 0 places is not delta
+                        show "Enter a non-zero whole number from -1000000 to 1000000. Stock unchanged."
                     otherwise
-                        if updated_qty is more than max_qty_limit
-                            show "Quantity cannot exceed 1000000. Stock unchanged."
+                        set updated_qty to current_qty + delta
+                        if updated_qty is less than 0
+                            show "Cannot sell more than available stock (" with current_qty with "). Stock unchanged."
                         otherwise
-                            set cell quantity of row found_row of stock to updated_qty
-                            set adj_sku to cell sku of row found_row of stock
-                            show "Updated #" with target_id with adj_sku with "qty:" with updated_qty
+                            if updated_qty is more than max_qty_limit
+                                show "Quantity cannot exceed 1000000. Stock unchanged."
+                            otherwise
+                                set cell quantity of row found_row of stock to updated_qty
+                                set adj_sku to cell sku of row found_row of stock
+                                show "Updated #" with target_id with adj_sku with "qty:" with updated_qty
+                            end if
                         end if
                     end if
                 end if
