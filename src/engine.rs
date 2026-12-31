@@ -3,13 +3,19 @@ mod dictionary;
 mod library;
 mod library_csv;
 mod library_json;
+#[cfg(feature = "candidate-markup-data")]
+mod library_markup;
 mod library_math;
 #[cfg(feature = "candidate-numerical-helpers")]
 mod library_numerics;
+#[cfg(feature = "candidate-pattern-matching")]
+mod library_pattern;
 mod library_stats;
 mod library_text;
 mod library_text_extra;
 mod library_units;
+#[cfg(feature = "candidate-uri-utils")]
+mod library_uri;
 mod nested;
 mod parser;
 mod queue;

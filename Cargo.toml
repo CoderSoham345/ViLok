@@ -37,3 +37,14 @@ candidate-library-extended = ["candidate-library"]
 
 # Opt-in exact scientific and engineering helpers; candidate names stay off by default.
 candidate-numerical-helpers = ["candidate-library"]
+# Candidate bounded pattern matching (classes, find, count, extract, replace).
+# Default-off until approved by the maintainer.
+candidate-pattern-matching = ["candidate-library"]
+
+# Candidate pure offline URI and query-text utilities.
+# Default-off until approved by the maintainer.
+candidate-uri-utils = ["candidate-library"]
+
+# Candidate bounded in-memory XML-like structured markup parser.
+# Default-off until approved by the maintainer.
+candidate-markup-data = ["candidate-library"]
