@@ -269,7 +269,7 @@ fn convert_action_validates_kinds_and_computes_exact_decimals() {
     assert_eq!(
         w.value(Id(6)),
         Ok(&Value::Number(
-            vilok::decimal::Decimal::parse("7.456452").unwrap()
+            vilok::decimal::Decimal::parse("7.46").unwrap()
         ))
     );
     w.dispatch(Event::Edit(Id(1), "1")).unwrap();
@@ -277,7 +277,7 @@ fn convert_action_validates_kinds_and_computes_exact_decimals() {
     assert_eq!(
         w.value(Id(6)),
         Ok(&Value::Number(
-            vilok::decimal::Decimal::parse("1.609344").unwrap()
+            vilok::decimal::Decimal::parse("1.61").unwrap()
         ))
     );
     w.dispatch(Event::Edit(Id(1), "20")).unwrap();
@@ -286,10 +286,12 @@ fn convert_action_validates_kinds_and_computes_exact_decimals() {
         w.value(Id(6)),
         Ok(&Value::Number(vilok::decimal::Decimal::from(68i64)))
     );
-    w.dispatch(Event::Edit(Id(1), "68")).unwrap();
+    w.dispatch(Event::Edit(Id(1), "70")).unwrap();
     w.dispatch(Event::Activate(Id(5))).unwrap();
     assert_eq!(
         w.value(Id(6)),
-        Ok(&Value::Number(vilok::decimal::Decimal::from(20i64)))
+        Ok(&Value::Number(
+            vilok::decimal::Decimal::parse("21.11").unwrap()
+        ))
     );
 }

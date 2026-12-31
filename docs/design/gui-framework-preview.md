@@ -11,7 +11,7 @@ cargo run --locked --bin vilok-web -- gui-preview-build
 cargo run --locked --bin vilok-web -- gui-preview-serve
 ```
 
-Open http://127.0.0.1:4175/ on the same machine. Enter 0.1 and 0.2 and press **Add**: the result should be 0.3, not a rounded binary float. Press **Subtract**: -0.1. Replace an input with letters: the next press should identify the invalid box and leave the previous answer intact. Tab to a button and press Enter or Space. Shrink the window: controls wrap in reading order. Use the Greeter link to try a second scene with text input and a text-bound greeting, or the Unit converter link to try exact-decimal length and temperature conversions (`examples/unit-converter.vilok` formulas); all three scenes share the same host unchanged. Stop the local server with Ctrl+C. This does not publish or modify the playground.
+Open http://127.0.0.1:4175/ on the same machine. Enter 0.1 and 0.2 and press **Add**: the result should be 0.3, not a rounded binary float. Press **Subtract**: -0.1. Replace an input with letters: the next press should identify the invalid box and leave the previous answer intact. Tab to a button and press Enter or Space. Shrink the window: controls wrap in reading order. Use the Greeter link to try a second scene with text input and a text-bound greeting, or the Unit converter link to try exact-decimal length and temperature conversions executed directly by approved ViLok source (`examples/unit-converter-app.vilok`); all three scenes share the same host unchanged. Stop the local server with Ctrl+C. This does not publish or modify the playground.
 
 ## What application authors own
 

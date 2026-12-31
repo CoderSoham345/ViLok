@@ -52,16 +52,38 @@ with sync_playwright() as playwright:
     value = page.get_by_role("textbox", name="Value")
     converted = page.get_by_role("status", name="Converted value")
     value.fill("20")
-    page.get_by_role("button", name="C to F").click()
+    value.press("Tab")
+    expect(page.get_by_role("button", name="km to mi")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="mi to km")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="C to F")).to_be_focused()
+    page.keyboard.press("Enter")
     expect(converted).to_have_text("68")
     value.fill("12")
     page.get_by_role("button", name="km to mi").click()
-    expect(converted).to_have_text("7.456452")
-    value.fill("oops")
+    expect(converted).to_have_text("7.46")
+    value.fill("-40")
     page.get_by_role("button", name="F to C").click()
+    expect(converted).to_have_text("-40")
+    value.fill("oops")
+    page.get_by_role("button", name="mi to km").click()
     expect(value).to_have_attribute("aria-invalid", "true")
     expect(page.get_by_role("alert")).to_have_text("Value: enter a number.")
-    expect(converted).to_have_text("7.456452")
+    expect(converted).to_have_text("-40")
+    value.fill("10")
+    page.get_by_role("button", name="mi to km").click()
+    expect(converted).to_have_text("16.09")
+    expect(page.get_by_role("alert")).to_be_empty()
+    page.set_viewport_size({"width": 720, "height": 700})
+    page.wait_for_function("""() => document.querySelector('#gui-3').getBoundingClientRect().left
+                             > document.querySelector('#gui-2').getBoundingClientRect().right""")
+    page.set_viewport_size({"width": 180, "height": 700})
+    page.wait_for_function("""() => Math.abs(
+                                 document.querySelector('#gui-3').getBoundingClientRect().left
+                                 - document.querySelector('#gui-2').getBoundingClientRect().left
+                             ) < 1 && document.querySelector('#gui-3').getBoundingClientRect().top
+                             >= document.querySelector('#gui-2').getBoundingClientRect().bottom""")
     assert not errors, errors
     print("Passed: calculator startup, named inputs, tab/Enter, exact add/subtract,"
           " invalid input, recovery, narrow layout, greeter text binding, and unit converter.")

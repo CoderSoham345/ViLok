@@ -113,22 +113,21 @@ fn unit_converter_exact_conversions_and_error_recovery() {
     assert_eq!(scene.gap(), DEFAULT_GAP);
     assert_eq!(scene.specs().len(), 6);
 
-    // Matches examples/unit-converter.vilok: 12 km -> 7.456452 mi (rounds to 7.46)
+    // Matches examples/unit-converter.vilok & examples/unit-converter-app.vilok: 12 km -> 7.46 mi
     scene.window.dispatch(Event::Edit(Id(1), "12")).unwrap();
     scene.window.dispatch(Event::Activate(Id(2))).unwrap();
     let Value::Number(miles) = scene.window.value(Id(6)).unwrap() else {
         panic!("output should be numeric")
     };
-    assert_eq!(miles.to_string(), "7.456452");
-    assert_eq!(miles.round_to(2).unwrap().to_string(), "7.46");
+    assert_eq!(miles.to_string(), "7.46");
 
-    // Exact international mile: 10 mi -> 16.09344 km
+    // 10 mi -> 16.09 km (rounded to 2 places by unit-converter-app.vilok)
     scene.window.dispatch(Event::Edit(Id(1), "10")).unwrap();
     scene.window.dispatch(Event::Activate(Id(3))).unwrap();
     assert_eq!(
         scene.window.value(Id(6)),
         Ok(&Value::Number(
-            vilok::decimal::Decimal::parse("16.09344").unwrap()
+            vilok::decimal::Decimal::parse("16.09").unwrap()
         ))
     );
 
@@ -237,30 +236,94 @@ fn unit_converter_layout_and_keyboard_order_are_bounded() {
 }
 
 #[test]
-fn unit_converter_matches_vilok_example_program_output() {
-    let source = include_str!("../examples/unit-converter.vilok");
-    let program = vilok::engine::check(source).expect("examples/unit-converter.vilok checks");
-    let mut input = std::io::Cursor::new(Vec::<u8>::new());
-    let mut out = Vec::new();
-    program
-        .run(&mut input, &mut out)
-        .expect("examples/unit-converter.vilok runs");
-    let rendered = String::from_utf8(out).expect("utf-8 output");
-    let lines: Vec<&str> = rendered.lines().collect();
-    assert_eq!(lines, vec!["7.46", "68"]);
+fn unit_converter_gui_and_cli_parity_all_four_directions_negatives_and_overflow() {
+    // 1. Original examples/unit-converter.vilok CLI outputs match GUI
+    let legacy_source = include_str!("../examples/unit-converter.vilok");
+    let legacy_program = vilok::engine::check(legacy_source).expect("legacy example checks");
+    let mut legacy_in = std::io::Cursor::new(Vec::<u8>::new());
+    let mut legacy_out = Vec::new();
+    legacy_program
+        .run(&mut legacy_in, &mut legacy_out)
+        .expect("legacy example runs");
+    let legacy_lines: Vec<String> = String::from_utf8(legacy_out)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(legacy_lines, vec!["7.46", "68"]);
 
+    // 2. Full 4-direction parity (including negatives and decimals) between
+    //    CLI execution of examples/unit-converter-app.vilok and GUI scene
+    let app_source = include_str!("../examples/unit-converter-app.vilok");
+    let app_program = vilok::engine::check(app_source).expect("unit-converter-app.vilok checks");
+    let cases = [
+        (1, Id(2), "12", "7.46"),
+        (1, Id(2), "-5", "-3.11"),
+        (2, Id(3), "10", "16.09"),
+        (2, Id(3), "-2.5", "-4.02"),
+        (3, Id(4), "20", "68"),
+        (3, Id(4), "-40", "-40"),
+        (4, Id(5), "68", "20"),
+        (4, Id(5), "-40", "-40"),
+        (4, Id(5), "70", "21.11"),
+    ];
     let mut scene = unit_converter();
-    scene.window.dispatch(Event::Edit(Id(1), "12")).unwrap();
-    scene.window.dispatch(Event::Activate(Id(2))).unwrap();
-    let Value::Number(miles) = scene.window.value(Id(6)).unwrap() else {
-        panic!("output should be numeric")
-    };
-    assert_eq!(miles.round_to(2).unwrap().to_string(), lines[0]);
+    for (dir, button_id, raw_value, expected) in cases {
+        let mut cli_in = std::io::Cursor::new(format!("{dir}\n{raw_value}\n").into_bytes());
+        let mut cli_out = Vec::new();
+        app_program
+            .run(&mut cli_in, &mut cli_out)
+            .expect("CLI run succeeds");
+        let cli_rendered = String::from_utf8(cli_out)
+            .unwrap()
+            .split_whitespace()
+            .last()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            cli_rendered, expected,
+            "CLI mismatch for dir={dir} val={raw_value}"
+        );
 
-    scene.window.dispatch(Event::Edit(Id(1), "20")).unwrap();
-    scene.window.dispatch(Event::Activate(Id(4))).unwrap();
-    let Value::Number(fahrenheit) = scene.window.value(Id(6)).unwrap() else {
-        panic!("output should be numeric")
-    };
-    assert_eq!(fahrenheit.to_string(), lines[1]);
+        scene
+            .window
+            .dispatch(Event::Edit(Id(1), raw_value))
+            .unwrap();
+        scene.window.dispatch(Event::Activate(button_id)).unwrap();
+        let Value::Number(gui_num) = scene.window.value(Id(6)).unwrap() else {
+            panic!("output should be numeric")
+        };
+        assert_eq!(
+            gui_num.to_string(),
+            cli_rendered,
+            "GUI vs CLI mismatch for dir={dir} val={raw_value}"
+        );
+    }
+
+    // 3. Overflow parity across overflowing directions: CLI errors cleanly and GUI
+    //    returns Error::Arithmetic while preserving the last valid output (21.11)
+    let overflow_input = "9223372036854775807";
+    for (dir, button_id) in [(2, Id(3)), (3, Id(4)), (4, Id(5))] {
+        let mut cli_in = std::io::Cursor::new(format!("{dir}\n{overflow_input}\n").into_bytes());
+        let mut cli_out = Vec::new();
+        assert!(
+            app_program.run(&mut cli_in, &mut cli_out).is_err(),
+            "CLI should fail on overflow for dir={dir}"
+        );
+        scene
+            .window
+            .dispatch(Event::Edit(Id(1), overflow_input))
+            .unwrap();
+        assert_eq!(
+            scene.window.dispatch(Event::Activate(button_id)),
+            Err(window_prototype::Error::Arithmetic),
+            "GUI should return Arithmetic error on overflow for dir={dir}"
+        );
+        assert_eq!(
+            scene.window.value(Id(6)),
+            Ok(&Value::Number(
+                vilok::decimal::Decimal::parse("21.11").unwrap()
+            ))
+        );
+    }
 }

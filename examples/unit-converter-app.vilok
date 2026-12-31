@@ -1,0 +1,27 @@
+note Approved-syntax ViLok unit converter executed by both CLI and the #325 GUI preview.
+note Input line 1: direction (1 = km to mi, 2 = mi to km, 3 = C to F, 4 = F to C).
+note Input line 2: numeric value to convert.
+ask for a number as direction
+ask for a number as amount
+set converted to convert_value using direction, amount
+show round converted to 2 places
+
+task convert_value using direction as number, amount as number
+    if direction is 1
+        give back amount * 0.621371
+    end if
+    if direction is 2
+        give back amount * 1.609344
+    end if
+    if direction is 3
+        set ratio to 9 / 5
+        set scaled to amount * ratio
+        give back scaled + 32
+    end if
+    if direction is 4
+        set shifted to amount - 32
+        set scaled to shifted * 5
+        give back scaled / 9
+    end if
+    give back 0
+end task

@@ -1,5 +1,8 @@
 //! Synthetic, single-window experiment. Not linked by the ViLok runtime.
-use vilok::decimal::Decimal;
+use std::io::Cursor;
+use vilok::{decimal::Decimal, engine};
+
+const UNIT_CONVERTER_SOURCE: &str = include_str!("../examples/unit-converter-app.vilok");
 
 pub const MAX_CONTROLS: usize = 32;
 pub const MAX_TEXT_BYTES: usize = 512;
@@ -329,31 +332,24 @@ impl Window {
                 conversion,
             } => {
                 let x = number(input)?;
-                let result = match conversion {
-                    UnitConversion::KmToMiles => {
-                        let factor = Decimal::parse("0.621371").map_err(|_| Error::Arithmetic)?;
-                        x.checked_mul(factor)
-                    }
-                    UnitConversion::MilesToKm => {
-                        let factor = Decimal::parse("1.609344").map_err(|_| Error::Arithmetic)?;
-                        x.checked_mul(factor)
-                    }
-                    UnitConversion::CelsiusToFahrenheit => {
-                        let ratio = Decimal::from(9i64)
-                            .checked_div(Decimal::from(5i64))
-                            .map_err(|_| Error::Arithmetic)?;
-                        x.checked_mul(ratio)
-                            .and_then(|scaled| scaled.checked_add(Decimal::from(32i64)))
-                    }
-                    UnitConversion::FahrenheitToCelsius => x
-                        .checked_sub(Decimal::from(32i64))
-                        .and_then(|shifted| shifted.checked_mul(Decimal::from(5i64)))
-                        .and_then(|scaled| scaled.checked_div(Decimal::from(9i64))),
+                let direction = match conversion {
+                    UnitConversion::KmToMiles => 1,
+                    UnitConversion::MilesToKm => 2,
+                    UnitConversion::CelsiusToFahrenheit => 3,
+                    UnitConversion::FahrenheitToCelsius => 4,
                 };
-                (
-                    output,
-                    Value::Number(result.map_err(|_| Error::Arithmetic)?),
-                )
+                let program =
+                    engine::check(UNIT_CONVERTER_SOURCE).map_err(|_| Error::Arithmetic)?;
+                let stdin = format!("{direction}\n{x}\n");
+                let mut reader = Cursor::new(stdin.into_bytes());
+                let mut stdout = Vec::new();
+                program
+                    .run(&mut reader, &mut stdout)
+                    .map_err(|_| Error::Arithmetic)?;
+                let text = String::from_utf8(stdout).map_err(|_| Error::Arithmetic)?;
+                let token = text.split_whitespace().last().ok_or(Error::Arithmetic)?;
+                let result = Decimal::parse(token).map_err(|_| Error::Arithmetic)?;
+                (output, Value::Number(result))
             }
         };
         let i = self.index(output)?;
