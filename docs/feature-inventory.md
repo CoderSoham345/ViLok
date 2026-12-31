@@ -23,7 +23,7 @@ not implemented. Approval lives only in [decisions.md](decisions.md).
 | List processing | Same-kind map, filter, inclusive sublists |
 | Statistics | Median, nearest-rank percentile, spread and tied modes ([semantics](stats-library.md)) |
 | Matrix arithmetic | Approved transpose, addition, scalar scaling and multiplication with exact checked Number values ([design](design/matrix-arithmetic.md)) |
-| Fixed-shape collections | Fixed numeric/text arrays and rectangular numeric matrices; [approved grammar](design/fixed-collections-preview.md) |
+| Fixed-shape collections | Fixed numeric/text arrays (including stable `for each` iteration) and rectangular numeric matrices; [approved grammar](design/fixed-collections-preview.md) |
 | Immutable nested collections | Explicit typed nested scalar trees with depth and path reads; [approved grammar](design/nested-values-preview.md) |
 | Typed tables | Approved fixed column schemas, ordered rows, scalar cell reads/updates, deletion and row count ([details](design/table-source.md)) |
 | Fixed tuples | Approved ordered heterogeneous scalars, literal position reads, atomic unpack and task returns ([details](design/bounded-tuples.md)) |

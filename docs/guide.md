@@ -53,7 +53,7 @@ show groceries
 
 `list of` makes a list of text or numbers, all one kind. Item numbers start at 1. `add` puts an item at the end; `remove` and `replace` use an existing item number. A missing item is an error. A list literal needs an item; ordinary lists hold scalars only. Use `for each` to visit items without changing the list.
 
-For a known size, use `set cells to array of 3 numbers filled with 0` or `set grid to matrix of 2 rows and 3 columns filled with 0`. For ragged immutable groups, use `set data to nested numbers depth 2 from ((1, 2.5), (), (7))` and `show leaf at 1, 2 of data`. See [fixed collections](design/fixed-collections-preview.md) and [nested values](design/nested-values-preview.md).
+For a known size, use `set cells to array of 3 numbers filled with 0` or `set grid to matrix of 2 rows and 3 columns filled with 0`. Visit a fixed array with the existing `for each cell in cells` loop; the source stays unchanged while it is being visited. For ragged immutable groups, use `set data to nested numbers depth 2 from ((1, 2.5), (), (7))` and `show leaf at 1, 2 of data`. See [fixed collections](design/fixed-collections-preview.md) and [nested values](design/nested-values-preview.md).
 
 For higher precision, use `set amount to big decimal "1.000000000000000000001"` and `divide amount by divisor to 40 decimal places` with two BigDecimals. Ordinary Number stays unchanged; convert explicitly through text. See [BigDecimal](design/big-decimal.md).
 
