@@ -1,0 +1,2 @@
+show "before"
+show library math.percent_change using 20, 30
