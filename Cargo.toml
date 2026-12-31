@@ -35,6 +35,18 @@ candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "
 # decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]
 
+# Candidate bounded pattern matching (classes, find, count, extract, replace).
+# Default-off until approved by the maintainer.
+candidate-pattern-matching = ["candidate-library"]
+
+# Candidate pure offline URI and query-text utilities.
+# Default-off until approved by the maintainer.
+candidate-uri-utils = ["candidate-library"]
+
+# Candidate bounded in-memory XML-like structured markup parser.
+# Default-off until approved by the maintainer.
+candidate-markup-data = ["candidate-library"]
+
 # Unapproved prototype: host-named modules and qualified task references such as
 # `money.total`. Off by default until Sajid decides on it.
 candidate-modules = []

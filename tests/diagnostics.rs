@@ -433,3 +433,175 @@ fn check_does_not_trigger_runtime_errors() {
         assert!(stderr.contains("Steps completed: 2."), "{stderr}");
     }
 }
+
+#[cfg(feature = "candidate-tables")]
+const TABLE_SCHEMA: &str = "set expenses to table\ncolumn item as text\ncolumn amount as number\ncolumn paid as boolean\nend table\n";
+
+#[cfg(feature = "candidate-tables")]
+#[test]
+fn table_source_checker_names_columns_kinds_and_invalid_row_types() {
+    for (statement, expected) in [
+        (
+            "show cell amuont of row 1 of expenses",
+            "Unknown table column 'amuont' in 'expenses'",
+        ),
+        (
+            "set cell paid_typo of row 1 of expenses to yes",
+            "Unknown table column 'paid_typo' in 'expenses'",
+        ),
+        (
+            "add row \"Tea\", \"wrong\", no to expenses",
+            "Column 'amount' expects a number, got text.",
+        ),
+        (
+            "add row 1, 2, no to expenses",
+            "Column 'item' expects text, got a number.",
+        ),
+        (
+            "add row \"Tea\", 2, \"no\" to expenses",
+            "Column 'paid' expects a yes/no value, got text.",
+        ),
+        (
+            "set cell amount of row 1 of expenses to yes",
+            "Column 'amount' expects a number, got a yes/no value.",
+        ),
+        (
+            "show cell amount of row \"first\" of expenses",
+            "A row position in 'expenses' needs a number, got text.",
+        ),
+        (
+            "set cell item of row yes of expenses to \"Tea\"",
+            "A row position in 'expenses' needs a number, got a yes/no value.",
+        ),
+        (
+            "remove row \"first\" from expenses",
+            "A row position in 'expenses' needs a number, got text.",
+        ),
+        (
+            "add row \"Tea\", 2 to expenses",
+            "Table 'expenses' needs exactly 3 row values",
+        ),
+        (
+            "add row \"Tea\", 2, yes, 7 to expenses",
+            "Table 'expenses' needs exactly 3 row values",
+        ),
+    ] {
+        let source = format!("{TABLE_SCHEMA}{statement}\n");
+        check_error(source.as_bytes(), 6, expected);
+        let play = vilok::web::play::run(&source, "", 4096);
+        assert!(!play.ok, "{statement}");
+        assert!(play.output.is_empty(), "{statement}");
+        assert!(play.message.contains(expected), "{}", play.message);
+        let script = ScriptFile::new(source.as_bytes());
+        let run = invoke("run", script.path(), b"");
+        assert!(!run.status.success());
+        assert!(run.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&run.stderr).contains(expected));
+    }
+}
+
+#[cfg(feature = "candidate-tables")]
+#[test]
+fn table_source_row_diagnostic_reports_runtime_bounds_and_preserves_recovery() {
+    let populated = format!(
+        "{TABLE_SCHEMA}add row \"Tea\", 12.5, no to expenses\nadd row \"Coffee\", 30, yes to expenses\n"
+    );
+    for (base, statement, expected, line) in [
+        (
+            TABLE_SCHEMA,
+            "show cell amount of row 1 of expenses",
+            "row 1 is outside the table; this table has no rows yet.",
+            6,
+        ),
+        (
+            populated.as_str(),
+            "show cell amount of row 0 of expenses",
+            "row 0 is outside the table; valid rows are 1 through 2.",
+            8,
+        ),
+        (
+            populated.as_str(),
+            "set cell amount of row -1 of expenses to 99",
+            "row -1 is outside the table; valid rows are 1 through 2.",
+            8,
+        ),
+        (
+            populated.as_str(),
+            "remove row 3 from expenses",
+            "row 3 is outside the table; valid rows are 1 through 2.",
+            8,
+        ),
+        (
+            populated.as_str(),
+            "show cell amount of row 1.5 of expenses",
+            "row 1.5 is outside the table; valid rows are 1 through 2.",
+            8,
+        ),
+    ] {
+        let source = format!("{base}{statement}\n");
+        let script = ScriptFile::new(source.as_bytes());
+        let check = invoke("check", script.path(), b"");
+        assert!(check.status.success(), "{statement}");
+        let run = invoke("run", script.path(), b"");
+        assert!(!run.status.success(), "{statement}");
+        assert!(run.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains(&format!("Line {line}:")), "{stderr}");
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(
+            stderr.contains("Use a positive whole-number row position."),
+            "{stderr}"
+        );
+        let play = vilok::web::play::run(&source, "", 4096);
+        assert!(!play.ok, "{statement}");
+        assert!(play.output.is_empty());
+        assert!(play.message.contains(expected), "{}", play.message);
+        assert!(
+            play.message
+                .contains("Use a positive whole-number row position."),
+            "{}",
+            play.message
+        );
+        let recovered = format!(
+            "{base}try\n{statement}\notherwise\nshow \"recovered\"\nend try\nshow rows of expenses\n"
+        );
+        let play = vilok::web::play::run(&recovered, "", 4096);
+        assert!(play.ok, "{}", play.message);
+        let expected = if base == TABLE_SCHEMA {
+            b"recovered\n0\n"
+        } else {
+            b"recovered\n2\n"
+        };
+        assert_eq!(play.output, expected);
+    }
+}
+
+#[cfg(feature = "candidate-tables")]
+#[test]
+fn table_diagnostics_omit_long_or_non_identifier_tokens() {
+    let long = "a".repeat(10_000);
+    for source in [
+        format!("{TABLE_SCHEMA}show cell {long} of row 1 of expenses"),
+        format!("{TABLE_SCHEMA}show cell \"private text\" of row 1 of expenses"),
+        format!(
+            "set {long} to table\ncolumn item as text\nend table\nshow cell missing of row 1 of {long}"
+        ),
+    ] {
+        let script = ScriptFile::new(source.as_bytes());
+        let checked = invoke("check", script.path(), b"");
+        assert!(!checked.status.success());
+        let stderr = String::from_utf8_lossy(&checked.stderr);
+        assert!(stderr.contains("<name omitted>"), "{stderr}");
+        assert!(stderr.len() < 256, "diagnostic length: {}", stderr.len());
+        assert!(!stderr.contains(&long));
+        assert!(!stderr.contains("private text"));
+        let play = vilok::web::play::run(&source, "", 4096);
+        assert!(!play.ok);
+        assert!(
+            play.message.len() < 256,
+            "playground diagnostic length: {}",
+            play.message.len()
+        );
+        assert!(play.message.contains("<name omitted>"), "{}", play.message);
+    }
+}

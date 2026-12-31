@@ -1,0 +1,20 @@
+set count to 0
+repeat while count is less than 2
+    set count to count + 1
+end repeat
+repeat until count is 4
+    set count to count + 1
+end repeat
+set total to 0
+repeat each place from 5 down to 1 by 2
+    set total to total + place
+end repeat
+if count is 4 and total is 9
+    do announce
+otherwise
+    show "unexpected"
+end if
+show total
+task announce
+    show "done"
+end task

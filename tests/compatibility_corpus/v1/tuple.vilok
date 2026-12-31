@@ -1,0 +1,3 @@
+show "before"
+set pair to tuple of 3, "cm"
+show position 2 of pair

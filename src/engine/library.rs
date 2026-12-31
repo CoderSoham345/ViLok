@@ -62,6 +62,12 @@ pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
         "units" => library_units::signature(name),
         "math" if available(name) => library_math::signature(name),
         "stats" if available(name) => library_stats::signature(name),
+        #[cfg(feature = "candidate-pattern-matching")]
+        "pattern" => library_pattern::signature(name),
+        #[cfg(feature = "candidate-uri-utils")]
+        "uri" => library_uri::signature(name),
+        #[cfg(feature = "candidate-markup-data")]
+        "markup" => library_markup::signature(name),
         _ => None,
     }
 }
@@ -105,6 +111,12 @@ pub(super) fn call(
         Some("json") => library_json::call(name, args, value_limit, budget),
         Some("csv") => library_csv::call(name, args, value_limit, budget),
         Some("units") => library_units::call(name, args, value_limit, budget),
+        #[cfg(feature = "candidate-pattern-matching")]
+        Some("pattern") => library_pattern::call(name, args, value_limit, budget),
+        #[cfg(feature = "candidate-uri-utils")]
+        Some("uri") => library_uri::call(name, args, value_limit, budget),
+        #[cfg(feature = "candidate-markup-data")]
+        Some("markup") => library_markup::call(name, args, value_limit, budget),
         _ => Err("Unknown pure library function.".into()),
     }?;
     if value.kind() != result {

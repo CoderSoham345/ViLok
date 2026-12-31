@@ -26,6 +26,18 @@ struct TaskSignature<'a> {
     return_kind: Kind,
 }
 
+impl<'a> TaskSignature<'a> {
+    /// The full name for a checked call. When the step already writes it, keep
+    /// those exact words, because symbol analysis finds a call by its place.
+    fn call_name(&self, written: &'a str) -> &'a str {
+        if written == self.full_name {
+            written
+        } else {
+            self.full_name
+        }
+    }
+}
+
 impl<'a> Names<'a> {
     fn new() -> Self {
         Self::default()
@@ -521,7 +533,7 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-fn kind_name_with_article(kind: Kind) -> &'static str {
+pub(super) fn kind_name_with_article(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "text",
         Kind::Number => "a number",
@@ -737,11 +749,44 @@ fn table_schema<'a, 'n>(
         .map(Vec::as_slice)
         .ok_or_else(|| "Expected a table with a checked schema.".to_string())
 }
+// The attempted column can be an arbitrary source token. Display only short
+// identifier-like names, following the existing diagnostic name limit.
+pub(super) fn table_diagnostic_name(name: &str) -> &str {
+    if !name.is_empty()
+        && name.len() <= DIAGNOSTIC_NAME_LIMIT
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        name
+    } else {
+        "<name omitted>"
+    }
+}
+
 fn table_column(names: &Names<'_>, table: &str, column: &str) -> Result<Kind, String> {
     table_schema(names, table)?
         .iter()
         .find_map(|(name, kind)| (*name == column).then_some(*kind))
-        .ok_or_else(|| "This table has no such column.".to_string())
+        .ok_or_else(|| {
+            format!(
+                "Unknown table column '{}' in '{}'. Check its column declarations.",
+                table_diagnostic_name(column),
+                table_diagnostic_name(table)
+            )
+        })
+}
+
+fn table_row_number<'a>(word: &'a str, names: &Names<'_>, table: &str) -> Result<Term<'a>, String> {
+    let (row, kind) = term(word, names)?;
+    if kind != Kind::Number {
+        return Err(format!(
+            "A row position in '{}' needs a number, got {}. Row positions start at 1.",
+            table_diagnostic_name(table),
+            kind_name_with_article(kind)
+        ));
+    }
+    Ok(row)
 }
 
 fn parse_sign(word: &str) -> Result<Option<Sign>, String> {
@@ -769,7 +814,7 @@ fn parse_collection_part<'a>(
         match &parts[*pos..] {
             ["cell", column, "of", "row", row, "of", name, ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 *pos += 7;
                 return Ok(Some((
                     Expression::TableCell(name, column, Box::new(row)),
@@ -994,9 +1039,13 @@ fn parse_atom_part<'a>(
         let Some(&value) = parts.get(*pos) else {
             return Err("Add a value after 'type of', like 'type of age'.".into());
         };
-        let (_, kind) = term(value, names)?;
+        let (operand, kind) = term(value, names)?;
+        let name = match operand {
+            Term::Name(name) => Some(name),
+            Term::Literal(_) => None,
+        };
         *pos += 1;
-        Ok((Expression::TypeOf(kind), Kind::Text))
+        Ok((Expression::TypeOf(kind, name), Kind::Text))
     } else if token == "absolute"
         && parts.get(*pos..=*pos + 2) == Some(&["absolute", "value", "of"])
     {
@@ -2097,7 +2146,7 @@ fn task_call<'a>(
     }
     if parts.len() == 1 && signature.parameters.is_empty() {
         return Ok(Some(ParsedTaskCall {
-            name: signature.full_name,
+            name: signature.call_name(task_name),
             arguments: Vec::new(),
             return_kind: signature.return_kind,
         }));
@@ -2169,7 +2218,7 @@ fn task_call<'a>(
         arguments.push(argument);
     }
     Ok(Some(ParsedTaskCall {
-        name: signature.full_name,
+        name: signature.call_name(task_name),
         arguments,
         return_kind: signature.return_kind,
     }))
@@ -2444,12 +2493,16 @@ fn parse_condition<'a>(tokens: &[&'a str], names: &Names) -> Result<Condition<'a
             if left_tokens.len() != 1 {
                 return Err("Check one value's type at a time, like 'if age is a number'.".into());
             }
-            let (_, actual_kind) = term(left_tokens[0], names)?;
+            let (operand, actual_kind) = term(left_tokens[0], names)?;
             let matches = match checked_kind {
                 Some(expected) => actual_kind == expected,
                 None => matches!(actual_kind, Kind::List(_)),
             };
-            return Ok(Condition::Static(matches));
+            let name = match operand {
+                Term::Name(name) => Some(name),
+                Term::Literal(_) => None,
+            };
+            return Ok(Condition::Static(matches, name));
         }
 
         if right_tokens.first() == Some(&"not") && right_tokens.get(1) == Some(&"between") {
@@ -2886,7 +2939,12 @@ fn is_note_line(trimmed: &str) -> bool {
 
 /// After two paths join, keep only the names that both paths set to the same
 /// kind (and, for records, the fields both paths agree on).
-fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, second: &Names<'a>) {
+fn keep_names_set_on_both_paths<'a>(
+    names: &mut Names<'a>,
+    first: &Names<'a>,
+    second: &Names<'a>,
+) -> Vec<&'a str> {
+    let mut introduced = Vec::new();
     for (&name, &kind) in &first.kinds {
         if second.get(name) == Some(&kind) {
             if kind == Kind::Table {
@@ -2895,12 +2953,16 @@ fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, se
                     second.table_columns.get(name),
                 ) && a == b
                 {
-                    names.insert(name, kind);
+                    if names.insert(name, kind).is_none() {
+                        introduced.push(name);
+                    }
                     names.table_columns.insert(name, a.clone());
                 }
                 continue;
             }
-            names.insert(name, kind);
+            if names.insert(name, kind).is_none() {
+                introduced.push(name);
+            }
             if kind == Kind::Record
                 && let (Some(first_fields), Some(second_fields)) = (
                     first.record_fields.get(name),
@@ -2918,6 +2980,8 @@ fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, se
             }
         }
     }
+    introduced.sort_unstable();
+    introduced
 }
 
 type StatementParser<'a> =
@@ -3089,8 +3153,8 @@ impl<'a> Parser<'a> {
         let yes = self.block(&mut yes_names, depth + 1)?;
         let mut no_names = names.clone();
         let no = self.parse_otherwise(names, &mut no_names, depth)?;
-        keep_names_set_on_both_paths(names, &yes_names, &no_names);
-        Ok(Action::If(condition, yes, no))
+        let joined = keep_names_set_on_both_paths(names, &yes_names, &no_names);
+        Ok(Action::If(condition, yes, no, joined))
     }
 
     // The yes-body descent must not reserve stack space for the alternate branch.
@@ -3208,8 +3272,8 @@ impl<'a> Parser<'a> {
                     return Err("Add at least one step after 'otherwise', like 'show \"That did not work.\"', so a failure is never silent.".into());
                 }
                 self.close(line, "try")?;
-                keep_names_set_on_both_paths(names, &try_names, &handler_names);
-                Action::Try(body, handler)
+                let joined = keep_names_set_on_both_paths(names, &try_names, &handler_names);
+                Action::Try(body, handler, joined)
             }
             ["try", ..] => {
                 return Err("Write 'try' on its own line, with the steps to try under it.".into());
@@ -3739,31 +3803,43 @@ impl<'a> Parser<'a> {
                     }
                     if end == parts.len() || (parts[end] == "," && depth == 0) {
                         if start == end || expressions.len() >= schema.len() {
-                            return Err("Supply exactly one value for each table column, separated by commas.".into());
+                            return Err(format!(
+                                "Table '{}' needs exactly {} row values, one for each column, separated by commas.",
+                                table_diagnostic_name(name),
+                                schema.len()
+                            ));
                         }
                         let (value, kind) = expression(&parts[start..end], names)?;
-                        if kind != schema[expressions.len()].1 {
-                            return Err("A row value does not match its declared column kind.".into());
+                        let (column, expected) = schema[expressions.len()];
+                        if kind != expected {
+                            return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, expected, kind)));
                         }
                         expressions.push(value);
                         start = end + 1;
                     }
                 }
                 if expressions.len() != schema.len() {
-                    return Err("Supply exactly one value for each table column.".into());
+                    return Err(format!(
+                        "Table '{}' needs exactly {} row values, one for each column; got {}.",
+                        table_diagnostic_name(name),
+                        schema.len(),
+                        expressions.len()
+                    ));
                 }
                 Ok(Action::TableAdd(name, expressions))
             }
             ["set", "cell", column, "of", "row", row, "of", name, "to", parts @ ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 let (value, actual) = expression(parts, names)?;
-                if actual != kind { return Err("The new value must match the table column's declared kind.".into()); }
+                if actual != kind {
+                    return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, kind, actual)));
+                }
                 Ok(Action::TableUpdate(name, column, Box::new((row, value))))
             }
             ["remove", "row", row, "from", name] => {
                 table_schema(names, name)?;
-                Ok(Action::TableRemove(name, fixed_number(row, names)?))
+                Ok(Action::TableRemove(name, table_row_number(row, names, name)?))
             }
             _ => Err("Use 'add row ... to table_name', 'set cell ... of row ... of table_name to ...' or 'remove row ... from table_name'.".into()),
         }
@@ -4424,7 +4500,7 @@ impl<'a> Parser<'a> {
                         return Err("Only scalar lists can be mapped yet.".into());
                     }
                 };
-                let full_name = task.full_name;
+                let full_name = task.call_name(task_name);
                 define(names, name, Kind::List(element_kind))?;
                 Action::ListMap(name, list_name, full_name)
             }
@@ -4481,7 +4557,7 @@ impl<'a> Parser<'a> {
                         return Err("Only scalar lists can be filtered yet.".into());
                     }
                 };
-                let full_name = task.full_name;
+                let full_name = task.call_name(task_name);
                 define(names, name, Kind::List(element_kind))?;
                 Action::ListFilter(name, list_name, full_name)
             }
@@ -5102,7 +5178,7 @@ fn block_exits(program: &Program<'_>) -> (bool, bool) {
         let (next_normal, next_loop_control) = match &step.action {
             Action::GiveBack(_) => (false, false),
             Action::Break | Action::Continue => (false, true),
-            Action::If(_, yes, no) | Action::Try(yes, no) => {
+            Action::If(_, yes, no, _) | Action::Try(yes, no, _) => {
                 let (yes_normal, yes_loop) = block_exits(yes);
                 let (no_normal, no_loop) = block_exits(no);
                 (yes_normal || no_normal, yes_loop || no_loop)

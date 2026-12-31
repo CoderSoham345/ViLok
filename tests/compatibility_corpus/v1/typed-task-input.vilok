@@ -1,0 +1,6 @@
+ask for a number as amount
+set result to double using amount
+show result
+task double using input as number
+    give back input * 2
+end task

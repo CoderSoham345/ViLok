@@ -1,0 +1,16 @@
+note Candidate example: bounded structured markup catalog (requires --features candidate-markup-data)
+set catalog to "<catalog><item id='a1'><title>Tea &amp; Chai</title><price>12.50</price></item><item id='a2'><title>Coffee</title><price>20</price></item></catalog>"
+show library markup.root_name using catalog
+show library markup.count_elements using catalog, "item"
+set titles to library markup.extract_texts using catalog, "title"
+show item 1 of titles
+show item 2 of titles
+set ids to library markup.extract_attrs using catalog, "item", "id"
+show item 1 of ids
+set prices to library markup.extract_children_text using catalog, "item", "price"
+show item 2 of prices
+try
+    set bad to library markup.root_name using "<!DOCTYPE root><root/>"
+otherwise
+    show "dtd rejected"
+end try

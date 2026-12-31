@@ -1,0 +1,10 @@
+show "before"
+set pending to an empty queue of text
+enqueue "tea" into pending
+enqueue "tea" into pending
+set first_value to dequeue from pending
+set second_value to dequeue from pending
+set delivered to an empty set of text
+add first_value to delivered
+add second_value to delivered
+show size of delivered
