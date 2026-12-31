@@ -170,107 +170,223 @@ fn a_wrong_input_or_a_task_without_a_result_is_refused_in_every_order() {
     );
 }
 
-#[test]
-fn the_first_wrong_list_step_in_the_file_is_named() {
-    // Calls make the checker read 'inner', then 'outer', then 'name_it'.
-    let source = "set result to outer using 1
-task outer using amount as number
-set numbers to list of 1
-set first_try to map numbers using name_it
-set part to inner using amount
-give back part
-end task
-task inner using amount as number
-set numbers to list of 1
-set second_try to filter numbers using name_it
-give back amount
-end task
-task name_it using amount as number
-set part to outer using amount
-give back \"one\"
-end task";
-    let error = check(source).err().unwrap();
-    assert!(error.starts_with("Line 4: Task 'name_it' must return numbers"));
+/// Every order is refused with a message that names one real cycle.
+fn recursive(main: &str, tasks: &[&str], names: &[&str]) {
+    let loops: Vec<String> = (0..names.len())
+        .map(|first| {
+            let mut path = names.to_vec();
+            path.rotate_left(first);
+            path.push(path[0]);
+            let path: Vec<_> = path.iter().map(|name| format!("'{name}'")).collect();
+            format!(
+                "Line 1: Recursive task calls are not supported: {}. No steps ran.",
+                path.join(" -> ")
+            )
+        })
+        .collect();
+    for order in orders(tasks) {
+        let source = source(main, &order);
+        let error = check(&source).err().unwrap_or_else(|| panic!("{source}"));
+        assert!(loops.contains(&error), "{error}\n{source}");
+    }
 }
 
+/// One step for each way a task can use another number task or procedure.
+fn step(kind: &str, name: &str) -> String {
+    match kind {
+        "call" => format!("set part to {name} using amount"),
+        "typed call" => format!("set part as number to {name} using amount"),
+        "do" => format!("do {name} using amount"),
+        "map" => format!("set numbers to list of amount\nset part to map numbers using {name}"),
+        "filter" => {
+            format!("set numbers to list of amount\nset part to filter numbers using {name}")
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// A task that `user` can reach through `kind`, holding the given steps.
+fn task(name: &str, used_by: &str, steps: &str) -> String {
+    let result = match used_by {
+        "do" => "",
+        "filter" => "give back yes\n",
+        _ => "give back amount\n",
+    };
+    format!("task {name} using amount as number\n{steps}\n{result}end task")
+}
+
+const KINDS: [&str; 5] = ["call", "typed call", "do", "map", "filter"];
+
 #[test]
-fn a_task_that_calls_itself_is_still_refused_in_every_order() {
-    let tasks = [
-        "task ping using amount as number\nset next to pong using amount\ngive back next\nend task",
-        "task pong using amount as number\nset next to ping using amount\ngive back next\nend task",
-    ];
-    for order in orders(&tasks) {
-        let error = check(&source("set result to ping using 1", &order))
-            .err()
-            .unwrap();
-        assert!(
-            error.starts_with("Line 1: Recursive task calls are not supported: 'p"),
-            "{error}"
-        );
+fn a_task_cannot_use_itself_in_any_way() {
+    for kind in KINDS {
+        let own = task("again", kind, &step(kind, "again"));
+        recursive("show 1", &[&own], &["again"]);
     }
 }
 
 #[test]
-fn a_list_step_cycle_that_finishes_keeps_working_in_every_order() {
-    // The checker has always allowed these; the call-depth limit guards them.
-    prints(
+fn every_mix_of_two_steps_in_a_cycle_is_refused_in_every_order() {
+    for there in KINDS {
+        for back in KINDS {
+            let first = task("first", back, &step(there, "second"));
+            let second = task("second", there, &step(back, "first"));
+            recursive("show 1", &[&first, &second], &["first", "second"]);
+            // The same two tasks are fine once the way back is gone.
+            let second = task("second", there, "show amount");
+            for order in orders(&[&first, &second]) {
+                let source = source("show 1", &order);
+                assert!(check(&source).is_ok(), "{there} {back}\n{source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cycle_of_tasks_without_inputs_is_refused_in_every_order() {
+    for (step, result) in [
+        ("do second", ""),
+        ("set part to second", "give back 1\n"),
+        ("set part as number to second", "give back 1\n"),
+    ] {
+        let first = format!("task first\n{step}\ngive back 1\nend task");
+        let second = format!("task second\nset part to first\n{result}end task");
+        recursive("show 1", &[&first, &second], &["first", "second"]);
+    }
+}
+
+#[test]
+fn a_longer_cycle_through_every_kind_of_step_is_refused() {
+    let tasks = [
+        task("one", "filter", &step("do", "two")),
+        task("two", "do", &step("map", "three")),
+        task("three", "map", &step("call", "four")),
+        task("four", "call", &step("filter", "one")),
+    ];
+    let tasks: Vec<_> = tasks.iter().map(String::as_str).collect();
+    recursive("show 1", &tasks, &["one", "two", "three", "four"]);
+}
+
+#[test]
+fn cycles_inside_nested_blocks_are_refused() {
+    for (open, close) in [
+        ("if amount is 1", "end if"),
+        ("if amount is 1\nshow 1\notherwise", "end if"),
+        ("repeat 2 times", "end repeat"),
+        ("try", "otherwise\nshow 1\nend try"),
+        ("try\nshow 1\notherwise", "end try"),
+        (
+            "if amount is 1\ntry\nrepeat 2 times",
+            "end repeat\notherwise\nshow 1\nend try\nend if",
+        ),
+    ] {
+        for kind in KINDS {
+            let steps = format!("{open}\n{}\n{close}", step(kind, "second"));
+            let first = task("first", "map", &steps);
+            let second = task("second", kind, &step("map", "first"));
+            recursive("show 1", &[&first, &second], &["first", "second"]);
+        }
+    }
+}
+
+#[test]
+fn cycles_across_task_files_are_refused() {
+    for kind in KINDS {
+        let first = task("first", "map", &step(kind, "second"));
+        let second = task("second", kind, &step("map", "first"));
+        let entry = format!("show 1\n{first}\n");
+        for (main, files) in [
+            (entry.as_str(), vec![second.as_str()]),
+            ("show 1\n", vec![first.as_str(), second.as_str()]),
+            ("show 1\n", vec![second.as_str(), first.as_str()]),
+        ] {
+            let error = check_project_with_budgets(main, &files, &Budgets::default())
+                .err()
+                .unwrap();
+            assert!(
+                error.contains("Recursive task calls are not supported: '"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cycle_is_refused_even_when_it_would_finish() {
+    // These ran to the end before cycles through list steps were refused.
+    recursive(
         "set result to halve using 8\nshow result",
         &[
             "task halve using amount as number\nif amount is less than 2\ngive back amount\nend if\nset half to amount / 2\nset halves to list of half\nset smaller to map halves using pass_on\nset total to sum of smaller\ngive back total\nend task",
             "task pass_on using amount as number\nset numbers to list of amount\nset passed to map numbers using halve\nset total to sum of passed\ngive back total\nend task",
         ],
+        &["halve", "pass_on"],
+    );
+    recursive(
+        "do nothing_to_do using 1",
+        &[
+            "task nothing_to_do using amount as number\nset numbers to an empty list of numbers\nset same to map numbers using keep_it\nend task",
+            "task keep_it using amount as number\ndo nothing_to_do using amount\ngive back amount\nend task",
+        ],
+        &["nothing_to_do", "keep_it"],
+    );
+}
+
+#[test]
+fn a_task_name_that_is_not_a_step_is_not_a_cycle() {
+    // Quoted text, notes and record fields may all repeat a task's name.
+    prints(
+        "set result to tidy using \"tea\"\nshow result",
+        &[
+            "task tidy using word as text\nnote do tidy using word\nset said to \"tidy\"\nset item to record\ntidy: \"box\"\nend record\nset tidy of item to \"bag\"\nshow said\nshow \"do tidy using word\"\ngive back uppercase of word\nend task",
+        ],
+        "tidy\ndo tidy using word\nTEA\n",
+    );
+    // A task may share a word with a built-in step. That step is not a call.
+    prints(
+        "set result to copy using 2\nshow result",
+        &[
+            "task copy using amount as number\nset numbers to list of amount\nset others to copy of numbers\nset total to sum of others\ngive back total\nend task",
+        ],
+        "2\n",
+    );
+    prints(
+        "set result to record using 2\nshow result",
+        &[
+            "task record using amount as number\nset item to record\nprice: amount\nend record\nset cost to price of item\ngive back cost\nend task",
+        ],
+        "2\n",
+    );
+    prints(
+        "set numbers to list of 1, 2\nset result to map using 2\nshow result",
+        &[
+            "task map using amount as number\nset numbers to list of amount\nset others to map numbers using twice\nset total to sum of others\ngive back total\nend task",
+            "task twice using amount as number\ngive back amount * 2\nend task",
+        ],
+        "4\n",
+    );
+}
+
+#[cfg(feature = "candidate-tables")]
+#[test]
+fn a_task_named_table_can_make_a_table() {
+    prints(
+        "set result to table using 2\nshow result",
+        &[
+            "task table using amount as number\nset sales to table\ncolumn price as number\nend table\nadd row amount to sales\nset total to rows of sales\ngive back total\nend task",
+        ],
         "1\n",
     );
 }
 
 #[test]
-fn a_filter_and_map_cycle_has_one_answer_in_every_order() {
-    prints(
-        "set result to grow using 1\nshow result",
-        &[
-            "task grow using amount as number\nif amount is more than 2\ngive back amount\nend if\nset numbers to list of amount\nset kept to filter numbers using fits\nset total to sum of kept\ngive back total\nend task",
-            "task fits using amount as number\nset bigger to amount + 2\nset numbers to list of bigger\nset grown to map numbers using grow\nset total to sum of grown\nif total is 3\ngive back yes\nend if\ngive back no\nend task",
-        ],
-        "1\n",
-    );
-}
-
-#[test]
-fn a_task_may_map_text_with_itself() {
-    prints(
-        "set result to shrink using \"tea\"\nshow result",
-        &[
-            "task shrink using word as text\nif length of word is 0\ngive back \"end\"\nend if\nset words to list of \"\"\nset ended to map words using shrink\nset last to first item of ended\ngive back word with last\nend task",
-        ],
-        "tea end\n",
-    );
-}
-
-#[test]
-fn an_endless_list_step_cycle_stops_at_the_call_depth_limit() {
-    let tasks = [
-        "task tick using word as text\nset words to list of word\nset next to map words using tock\ngive back word\nend task",
-        "task tock using word as text\nset words to list of word\nset next to map words using tick\ngive back word\nend task",
-    ];
-    for order in orders(&tasks) {
-        let error = run(&source("set result to tick using \"a\"", &order)).unwrap_err();
-        assert!(
-            error.contains("This run reached its task call-depth limit."),
-            "{error}"
-        );
-    }
-}
-
-#[test]
-fn a_cycle_does_not_hide_a_wrong_result_kind() {
-    refuses(
-        "set result to name_it using 1",
-        &[
-            "task name_it using amount as number\nif amount is more than 9\nset numbers to list of 1\nset named to map numbers using name_it\nend if\ngive back \"small\"\nend task",
-        ],
-        "set named to map numbers using name_it",
-        "Task 'name_it' must return numbers, the kind held by this list.",
-    );
+fn a_value_that_shares_a_task_name_keeps_its_own_message() {
+    let error = check(
+        "show 1\ntask tidy using amount as number\nset tidy to list of amount\ngive back amount\nend task",
+    )
+    .err()
+    .unwrap();
+    assert!(!error.contains("Recursive"), "{error}");
 }
 
 #[test]
