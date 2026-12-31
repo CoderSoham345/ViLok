@@ -465,7 +465,7 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-fn kind_name_with_article(kind: Kind) -> &'static str {
+pub(super) fn kind_name_with_article(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "text",
         Kind::Number => "a number",
@@ -681,11 +681,44 @@ fn table_schema<'a, 'n>(
         .map(Vec::as_slice)
         .ok_or_else(|| "Expected a table with a checked schema.".to_string())
 }
+// The attempted column can be an arbitrary source token. Display only short
+// identifier-like names, following the existing diagnostic name limit.
+pub(super) fn table_diagnostic_name(name: &str) -> &str {
+    if !name.is_empty()
+        && name.len() <= DIAGNOSTIC_NAME_LIMIT
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        name
+    } else {
+        "<name omitted>"
+    }
+}
+
 fn table_column(names: &Names<'_>, table: &str, column: &str) -> Result<Kind, String> {
     table_schema(names, table)?
         .iter()
         .find_map(|(name, kind)| (*name == column).then_some(*kind))
-        .ok_or_else(|| "This table has no such column.".to_string())
+        .ok_or_else(|| {
+            format!(
+                "Unknown table column '{}' in '{}'. Check its column declarations.",
+                table_diagnostic_name(column),
+                table_diagnostic_name(table)
+            )
+        })
+}
+
+fn table_row_number<'a>(word: &'a str, names: &Names<'_>, table: &str) -> Result<Term<'a>, String> {
+    let (row, kind) = term(word, names)?;
+    if kind != Kind::Number {
+        return Err(format!(
+            "A row position in '{}' needs a number, got {}. Row positions start at 1.",
+            table_diagnostic_name(table),
+            kind_name_with_article(kind)
+        ));
+    }
+    Ok(row)
 }
 
 fn parse_sign(word: &str) -> Result<Option<Sign>, String> {
@@ -713,7 +746,7 @@ fn parse_collection_part<'a>(
         match &parts[*pos..] {
             ["cell", column, "of", "row", row, "of", name, ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 *pos += 7;
                 return Ok(Some((
                     Expression::TableCell(name, column, Box::new(row)),
@@ -3683,31 +3716,43 @@ impl<'a> Parser<'a> {
                     }
                     if end == parts.len() || (parts[end] == "," && depth == 0) {
                         if start == end || expressions.len() >= schema.len() {
-                            return Err("Supply exactly one value for each table column, separated by commas.".into());
+                            return Err(format!(
+                                "Table '{}' needs exactly {} row values, one for each column, separated by commas.",
+                                table_diagnostic_name(name),
+                                schema.len()
+                            ));
                         }
                         let (value, kind) = expression(&parts[start..end], names)?;
-                        if kind != schema[expressions.len()].1 {
-                            return Err("A row value does not match its declared column kind.".into());
+                        let (column, expected) = schema[expressions.len()];
+                        if kind != expected {
+                            return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, expected, kind)));
                         }
                         expressions.push(value);
                         start = end + 1;
                     }
                 }
                 if expressions.len() != schema.len() {
-                    return Err("Supply exactly one value for each table column.".into());
+                    return Err(format!(
+                        "Table '{}' needs exactly {} row values, one for each column; got {}.",
+                        table_diagnostic_name(name),
+                        schema.len(),
+                        expressions.len()
+                    ));
                 }
                 Ok(Action::TableAdd(name, expressions))
             }
             ["set", "cell", column, "of", "row", row, "of", name, "to", parts @ ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 let (value, actual) = expression(parts, names)?;
-                if actual != kind { return Err("The new value must match the table column's declared kind.".into()); }
+                if actual != kind {
+                    return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, kind, actual)));
+                }
                 Ok(Action::TableUpdate(name, column, Box::new((row, value))))
             }
             ["remove", "row", row, "from", name] => {
                 table_schema(names, name)?;
-                Ok(Action::TableRemove(name, fixed_number(row, names)?))
+                Ok(Action::TableRemove(name, table_row_number(row, names, name)?))
             }
             _ => Err("Use 'add row ... to table_name', 'set cell ... of row ... of table_name to ...' or 'remove row ... from table_name'.".into()),
         }
