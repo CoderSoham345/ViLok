@@ -1,0 +1,6 @@
+show "before"
+set readings to array of 2 numbers filled with 6
+set value to item 1 of readings
+set pair to tuple of value, "cm"
+show position 1 of pair
+show position 2 of pair

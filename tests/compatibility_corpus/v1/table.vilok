@@ -1,0 +1,6 @@
+show "before"
+set report to table
+    column amount as number
+end table
+add row 3.25 to report
+show cell amount of row 1 of report

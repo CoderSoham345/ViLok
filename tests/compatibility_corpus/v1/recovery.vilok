@@ -1,0 +1,7 @@
+show "before"
+try
+    show 1 / 0
+otherwise
+    show "caught"
+end try
+show "after"
