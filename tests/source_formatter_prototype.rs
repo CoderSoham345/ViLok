@@ -1,0 +1,30 @@
+#![forbid(unsafe_code)]
+
+#[path = "../src/source_formatter_prototype.rs"]
+mod source_formatter_prototype;
+
+use source_formatter_prototype::format_source;
+
+#[test]
+fn normalizes_indentation_and_spacing_preserving_literals_and_comments() {
+    let input = "note   keep   this   comment\ncount from 1 to 2 as n\n      show   \"hello   world\"\n   end count";
+    let formatted = format_source(input).unwrap();
+    let expected =
+        "note   keep   this   comment\ncount from 1 to 2 as n\n  show \"hello   world\"\nend count";
+    assert_eq!(formatted, expected);
+}
+
+#[test]
+fn formatting_is_idempotent() {
+    let input = "count from 1 to 2 as n\n      show   \"a   b\"\n   end count";
+    let once = format_source(input).unwrap();
+    let twice = format_source(&once).unwrap();
+    assert_eq!(once, twice);
+}
+
+#[test]
+fn rejects_invalid_source_without_partial_output() {
+    let invalid = "choose x when 1";
+    let err = format_source(invalid).unwrap_err();
+    assert!(err.contains("invalid source"), "got: {err}");
+}
