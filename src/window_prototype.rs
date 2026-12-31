@@ -9,11 +9,35 @@ const EVENT_STEPS: usize = MAX_CONTROLS + 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Id(pub u8);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitConversion {
+    KmToMiles,
+    MilesToKm,
+    CelsiusToFahrenheit,
+    FahrenheitToCelsius,
+}
+
 #[derive(Clone, Copy)]
 pub enum Action {
-    Greet { name: Id, output: Id },
-    Add { a: Id, b: Id, output: Id },
-    Subtract { a: Id, b: Id, output: Id },
+    Greet {
+        name: Id,
+        output: Id,
+    },
+    Add {
+        a: Id,
+        b: Id,
+        output: Id,
+    },
+    Subtract {
+        a: Id,
+        b: Id,
+        output: Id,
+    },
+    Convert {
+        input: Id,
+        output: Id,
+        conversion: UnitConversion,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -158,6 +182,10 @@ impl Window {
                 check(b, |k| matches!(k, Kind::NumberBox))?;
                 check(output, |k| matches!(k, Kind::NumberOutput))
             }
+            Action::Convert { input, output, .. } => {
+                check(input, |k| matches!(k, Kind::NumberBox))?;
+                check(output, |k| matches!(k, Kind::NumberOutput))
+            }
         }
     }
 
@@ -289,6 +317,38 @@ impl Window {
                     x.checked_add(y)
                 } else {
                     x.checked_sub(y)
+                };
+                (
+                    output,
+                    Value::Number(result.map_err(|_| Error::Arithmetic)?),
+                )
+            }
+            Action::Convert {
+                input,
+                output,
+                conversion,
+            } => {
+                let x = number(input)?;
+                let result = match conversion {
+                    UnitConversion::KmToMiles => {
+                        let factor = Decimal::parse("0.621371").map_err(|_| Error::Arithmetic)?;
+                        x.checked_mul(factor)
+                    }
+                    UnitConversion::MilesToKm => {
+                        let factor = Decimal::parse("1.609344").map_err(|_| Error::Arithmetic)?;
+                        x.checked_mul(factor)
+                    }
+                    UnitConversion::CelsiusToFahrenheit => {
+                        let ratio = Decimal::from(9i64)
+                            .checked_div(Decimal::from(5i64))
+                            .map_err(|_| Error::Arithmetic)?;
+                        x.checked_mul(ratio)
+                            .and_then(|scaled| scaled.checked_add(Decimal::from(32i64)))
+                    }
+                    UnitConversion::FahrenheitToCelsius => x
+                        .checked_sub(Decimal::from(32i64))
+                        .and_then(|shifted| shifted.checked_mul(Decimal::from(5i64)))
+                        .and_then(|scaled| scaled.checked_div(Decimal::from(9i64))),
                 };
                 (
                     output,

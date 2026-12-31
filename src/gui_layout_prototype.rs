@@ -1,5 +1,5 @@
 //! Proposal only: portable, bounded layout over the existing typed window model.
-use crate::window_prototype::{Action, Id, Kind, MAX_CONTROLS, Spec, Window};
+use crate::window_prototype::{Action, Id, Kind, MAX_CONTROLS, Spec, UnitConversion, Window};
 
 pub const MAX_EXTENT: u16 = 8192;
 pub const DEFAULT_GAP: u16 = 12;
@@ -200,4 +200,69 @@ pub fn greeter() -> Scene<'static> {
         },
     ];
     Scene::new(&SPECS, &[&[Id(1)], &[Id(2)], &[Id(3)]], 8).expect("valid built-in greeter")
+}
+
+/// Third descriptor: ViLok unit converter sharing the same layout and renderer
+/// unchanged with the calculator and greeter.
+pub fn unit_converter() -> Scene<'static> {
+    const INPUT: Id = Id(1);
+    const KM_TO_MI: Id = Id(2);
+    const MI_TO_KM: Id = Id(3);
+    const C_TO_F: Id = Id(4);
+    const F_TO_C: Id = Id(5);
+    const OUT: Id = Id(6);
+    static SPECS: [Spec; 6] = [
+        Spec {
+            id: INPUT,
+            label: "Value",
+            kind: Kind::NumberBox,
+        },
+        Spec {
+            id: KM_TO_MI,
+            label: "km to mi",
+            kind: Kind::Button(Action::Convert {
+                input: INPUT,
+                output: OUT,
+                conversion: UnitConversion::KmToMiles,
+            }),
+        },
+        Spec {
+            id: MI_TO_KM,
+            label: "mi to km",
+            kind: Kind::Button(Action::Convert {
+                input: INPUT,
+                output: OUT,
+                conversion: UnitConversion::MilesToKm,
+            }),
+        },
+        Spec {
+            id: C_TO_F,
+            label: "C to F",
+            kind: Kind::Button(Action::Convert {
+                input: INPUT,
+                output: OUT,
+                conversion: UnitConversion::CelsiusToFahrenheit,
+            }),
+        },
+        Spec {
+            id: F_TO_C,
+            label: "F to C",
+            kind: Kind::Button(Action::Convert {
+                input: INPUT,
+                output: OUT,
+                conversion: UnitConversion::FahrenheitToCelsius,
+            }),
+        },
+        Spec {
+            id: OUT,
+            label: "Converted value",
+            kind: Kind::NumberOutput,
+        },
+    ];
+    Scene::new(
+        &SPECS,
+        &[&[INPUT], &[KM_TO_MI, MI_TO_KM], &[C_TO_F, F_TO_C], &[OUT]],
+        DEFAULT_GAP,
+    )
+    .expect("valid built-in unit converter")
 }

@@ -5,7 +5,8 @@ mod window_prototype;
 
 use vilok::decimal::Decimal;
 use window_prototype::{
-    Action, Error, Event, Id, Kind, MAX_CONTROLS, MAX_TEXT_BYTES, Spec, Value, Window,
+    Action, Error, Event, Id, Kind, MAX_CONTROLS, MAX_TEXT_BYTES, Spec, UnitConversion, Value,
+    Window,
 };
 
 fn spec(id: u8, label: &'static str, kind: Kind) -> Spec {
@@ -203,4 +204,92 @@ fn empty_and_full_windows_have_bounded_focus_walks() {
     assert_eq!(full.focus(), None);
     specs.push(spec(200, "Extra", Kind::TextBox));
     assert!(matches!(Window::new(&specs), Err(Error::TooManyControls)));
+}
+
+#[test]
+fn convert_action_validates_kinds_and_computes_exact_decimals() {
+    let bad = [
+        spec(1, "Name", Kind::TextBox),
+        spec(
+            2,
+            "Convert",
+            Kind::Button(Action::Convert {
+                input: Id(1),
+                output: Id(3),
+                conversion: UnitConversion::KmToMiles,
+            }),
+        ),
+        spec(3, "Out", Kind::NumberOutput),
+    ];
+    assert_eq!(Window::new(&bad).err(), Some(Error::WrongKind(Id(1))));
+
+    let specs = [
+        spec(1, "Value", Kind::NumberBox),
+        spec(
+            2,
+            "km to mi",
+            Kind::Button(Action::Convert {
+                input: Id(1),
+                output: Id(6),
+                conversion: UnitConversion::KmToMiles,
+            }),
+        ),
+        spec(
+            3,
+            "mi to km",
+            Kind::Button(Action::Convert {
+                input: Id(1),
+                output: Id(6),
+                conversion: UnitConversion::MilesToKm,
+            }),
+        ),
+        spec(
+            4,
+            "C to F",
+            Kind::Button(Action::Convert {
+                input: Id(1),
+                output: Id(6),
+                conversion: UnitConversion::CelsiusToFahrenheit,
+            }),
+        ),
+        spec(
+            5,
+            "F to C",
+            Kind::Button(Action::Convert {
+                input: Id(1),
+                output: Id(6),
+                conversion: UnitConversion::FahrenheitToCelsius,
+            }),
+        ),
+        spec(6, "Converted", Kind::NumberOutput),
+    ];
+    let mut w = Window::new(&specs).unwrap();
+    w.dispatch(Event::Edit(Id(1), "12")).unwrap();
+    w.dispatch(Event::Activate(Id(2))).unwrap();
+    assert_eq!(
+        w.value(Id(6)),
+        Ok(&Value::Number(
+            vilok::decimal::Decimal::parse("7.456452").unwrap()
+        ))
+    );
+    w.dispatch(Event::Edit(Id(1), "1")).unwrap();
+    w.dispatch(Event::Activate(Id(3))).unwrap();
+    assert_eq!(
+        w.value(Id(6)),
+        Ok(&Value::Number(
+            vilok::decimal::Decimal::parse("1.609344").unwrap()
+        ))
+    );
+    w.dispatch(Event::Edit(Id(1), "20")).unwrap();
+    w.dispatch(Event::Activate(Id(4))).unwrap();
+    assert_eq!(
+        w.value(Id(6)),
+        Ok(&Value::Number(vilok::decimal::Decimal::from(68i64)))
+    );
+    w.dispatch(Event::Edit(Id(1), "68")).unwrap();
+    w.dispatch(Event::Activate(Id(5))).unwrap();
+    assert_eq!(
+        w.value(Id(6)),
+        Ok(&Value::Number(vilok::decimal::Decimal::from(20i64)))
+    );
 }
