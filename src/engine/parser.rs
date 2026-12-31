@@ -17,7 +17,17 @@ struct Names<'a> {
 #[derive(Clone)]
 struct TaskSignature<'a> {
     parameters: Vec<TaskParameter<'a>>,
-    return_kind: Kind,
+    /// Unknown until the task body is checked. A procedure never has one.
+    return_kind: Option<Kind>,
+}
+
+/// A list step that names a task whose result is not known yet. The answer is
+/// checked once every task body has been read, so task order cannot matter.
+struct AwaitedResult<'a> {
+    line: usize,
+    task_name: &'a str,
+    needed: Kind,
+    why: String,
 }
 
 impl<'a> Names<'a> {
@@ -2076,11 +2086,18 @@ fn task_call<'a>(
             "Task '{task_name}' does not return a value. Use 'do {task_name}' to run it."
         ));
     }
+    let return_kind = match signature.return_kind {
+        Some(kind) => kind,
+        // 'do' ignores this kind; a procedure gives nothing back.
+        None if allow_procedure => Kind::Number,
+        // Called tasks are checked first, so a missing kind is never guessed.
+        None => return Err("Task return dependencies could not be resolved.".into()),
+    };
     if parts.len() == 1 && signature.parameters.is_empty() {
         return Ok(Some(ParsedTaskCall {
             name: task_name,
             arguments: Vec::new(),
-            return_kind: signature.return_kind,
+            return_kind,
         }));
     }
     if parts.get(1) != Some(&"using") {
@@ -2152,7 +2169,7 @@ fn task_call<'a>(
     Ok(Some(ParsedTaskCall {
         name: task_name,
         arguments,
-        return_kind: signature.return_kind,
+        return_kind,
     }))
 }
 
@@ -2926,9 +2943,35 @@ struct Parser<'a> {
     loop_depth: usize,
     task_return_allowed: bool,
     return_kinds: Vec<(usize, Kind)>,
+    awaited_results: Vec<AwaitedResult<'a>>,
 }
 
 impl<'a> Parser<'a> {
+    /// Checks what a mapping or filtering task gives back, now if that is
+    /// known, or after every task body has been read if it is not.
+    fn need_result(
+        &mut self,
+        line: usize,
+        task_name: &'a str,
+        found: Option<Kind>,
+        needed: Kind,
+        why: String,
+    ) -> Result<(), String> {
+        match found {
+            Some(kind) if kind == needed => Ok(()),
+            Some(_) => Err(why),
+            None => {
+                self.awaited_results.push(AwaitedResult {
+                    line,
+                    task_name,
+                    needed,
+                    why,
+                });
+                Ok(())
+            }
+        }
+    }
+
     fn close(&mut self, opener: usize, kind: &str) -> Result<(), String> {
         if let Some((_, words)) = self.lines.peek()
             && words == &["end", kind]
@@ -4403,12 +4446,16 @@ impl<'a> Parser<'a> {
                         kind_name(source_kind)
                     ));
                 }
-                if task.return_kind != source_kind {
-                    return Err(format!(
+                self.need_result(
+                    line,
+                    task_name,
+                    task.return_kind,
+                    source_kind,
+                    format!(
                         "Task '{task_name}' must return {}, the kind held by this list.",
                         kind_name(source_kind)
-                    ));
-                }
+                    ),
+                )?;
                 let element_kind = match source_kind {
                     Kind::Text => ElementKind::Text,
                     Kind::Number => ElementKind::Decimal,
@@ -4460,11 +4507,13 @@ impl<'a> Parser<'a> {
                         kind_name(source_kind)
                     ));
                 }
-                if task.return_kind != Kind::Boolean {
-                    return Err(format!(
-                        "Task '{task_name}' must return yes or no to filter this list."
-                    ));
-                }
+                self.need_result(
+                    line,
+                    task_name,
+                    task.return_kind,
+                    Kind::Boolean,
+                    format!("Task '{task_name}' must return yes or no to filter this list."),
+                )?;
                 let element_kind = match source_kind {
                     Kind::Text => ElementKind::Text,
                     Kind::Number => ElementKind::Decimal,
@@ -5129,6 +5178,7 @@ fn task_definition<'a>(
     task_names: &HashSet<&'a str>,
     procedure_names: &HashSet<&'a str>,
     signatures: &HashMap<&'a str, TaskSignature<'a>>,
+    awaited_results: &mut Vec<AwaitedResult<'a>>,
 ) -> Result<TaskDefinition<'a>, (usize, String)> {
     let mut names = Names::new();
     names.task_names.clone_from(task_names);
@@ -5144,10 +5194,12 @@ fn task_definition<'a>(
         loop_depth: 0,
         task_return_allowed: true,
         return_kinds: Vec::new(),
+        awaited_results: Vec::new(),
     };
     let body = parser
         .block(&mut names, 0)
         .map_err(|why| (parser.line, why))?;
+    awaited_results.append(&mut parser.awaited_results);
     // Return kinds were checked in their original lexical environment while
     // parsing each step. Do not reparse a nested return with post-block names.
     let Some(&(return_line, return_kind)) = parser.return_kinds.last() else {
@@ -5345,7 +5397,7 @@ pub(super) fn check_project<'a>(
             name,
             TaskSignature {
                 parameters: parameters.clone(),
-                return_kind: Kind::Number,
+                return_kind: None,
             },
         );
         parsed_headers.push((name, parameters));
@@ -5354,6 +5406,7 @@ pub(super) fn check_project<'a>(
     // Return kinds are established from task bodies by task_definition. Rebuild
     // signatures once those definitions are available.
     let mut tasks = Vec::new();
+    let mut awaited_results = Vec::new();
     let mut task_order = Vec::new();
     let mut known = procedure_names.clone();
     while known.len() < task_names.len() {
@@ -5391,16 +5444,25 @@ pub(super) fn check_project<'a>(
             &task_names,
             &procedure_names,
             &signatures,
+            &mut awaited_results,
         )
         .map_err(|(line, why)| error(line, why))?;
         signatures.insert(
             name,
             TaskSignature {
                 parameters: task.parameters.clone(),
-                return_kind: task.return_kind,
+                return_kind: Some(task.return_kind),
             },
         );
         tasks.push(task);
+    }
+    // Every result kind is known now. A list step never decides what its own
+    // task gives back, so this works for any order, even around a cycle.
+    awaited_results.sort_by_key(|awaited| awaited.line);
+    for awaited in awaited_results {
+        if signatures[awaited.task_name].return_kind != Some(awaited.needed) {
+            return Err(error(awaited.line, awaited.why));
+        }
     }
     let mut procedures = Vec::new();
     for raw in &raw_tasks {
@@ -5422,6 +5484,7 @@ pub(super) fn check_project<'a>(
                 loop_depth: 0,
                 task_return_allowed: false,
                 return_kinds: Vec::new(),
+                awaited_results: Vec::new(),
             };
             let body = parser
                 .block(&mut names, 0)
@@ -5444,6 +5507,7 @@ pub(super) fn check_project<'a>(
         loop_depth: 0,
         task_return_allowed: false,
         return_kinds: Vec::new(),
+        awaited_results: Vec::new(),
     };
     let mut program = parser
         .block(&mut names, 0)
