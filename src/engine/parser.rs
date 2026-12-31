@@ -3431,8 +3431,14 @@ impl<'a> Parser<'a> {
                         "Choose a new name for this loop item; '{item_name}' is already in use."
                     ));
                 }
-                let element_kind = list_kind(list_name, names)?;
-                let item_kind = source_kind_for_element(element_kind);
+                let item_kind = match names.get(list_name) {
+                    Some(Kind::Fixed(kind @ (FixedKind::Numbers | FixedKind::Text)))
+                        if FIXED_CANDIDATE =>
+                    {
+                        kind.scalar()
+                    }
+                    _ => source_kind_for_element(list_kind(list_name, names)?),
+                };
                 let mut loop_names = names.clone();
                 define(&mut loop_names, item_name, item_kind)?;
                 self.iterating_lists.push(list_name);
@@ -4130,6 +4136,7 @@ impl<'a> Parser<'a> {
                     ) =>
             {
                 self.reject_constant(names, name)?;
+                self.reject_iteration_mutation(name)?;
                 let Some(Kind::Fixed(kind)) = names.get(name) else {
                     unreachable!()
                 };

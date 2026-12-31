@@ -161,6 +161,16 @@ impl Fixed {
             .map(|v| value_from_list_element(v.clone()))
             .map_err(|e| e.to_string().into())
     }
+    // An array's backing slots share the ordinary list visit budget. Keep a
+    // borrowed view rather than manufacturing an independent collection.
+    pub(super) fn try_for_each<E>(
+        &self,
+        visit: impl FnMut(&ListElement) -> Result<(), E>,
+    ) -> Result<(), IterationError<E>> {
+        debug_assert!(self.kind != FixedKind::Matrix);
+        self.slots.try_for_each(visit)
+    }
+
     pub(super) fn replace(
         &mut self,
         offset: usize,

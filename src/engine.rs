@@ -2144,16 +2144,17 @@ impl<'a> Run<'a, '_> {
         };
         match action {
             Action::ForEach(name, list_name, body) => {
-                let Some(Value::List(list)) = self.values.get(list_name) else {
-                    unreachable!("check requires a list here")
-                };
-                let list = Rc::clone(list);
+                let source = self
+                    .values
+                    .get(list_name)
+                    .expect("checked loop source")
+                    .clone();
                 enum VisitFlow {
                     Break,
                     Return(Value),
                     Fault(Fault),
                 }
-                let result = list.borrow().try_for_each(|item| {
+                let visit = |item: &ListElement| {
                     self.set_value(name, value_from_list_element(item.clone()))
                         .map_err(|why| VisitFlow::Fault(why.into()))?;
                     match self.block(body).map_err(VisitFlow::Fault)? {
@@ -2161,7 +2162,12 @@ impl<'a> Run<'a, '_> {
                         BlockFlow::Break => Err(VisitFlow::Break),
                         BlockFlow::Return(value) => Err(VisitFlow::Return(value)),
                     }
-                });
+                };
+                let result = match source {
+                    Value::List(list) => list.borrow().try_for_each(visit),
+                    Value::Fixed(array) => array.borrow().try_for_each(visit),
+                    _ => unreachable!("check requires a list or fixed array here"),
+                };
                 self.values.remove(name);
                 match result {
                     Ok(()) => {}
