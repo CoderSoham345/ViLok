@@ -210,6 +210,18 @@ fn interpolate(args: &[Value], budget: &EvalBudget) -> Result<Value, Fault> {
     narrow(&result, budget).map(Value::Number)
 }
 
+/// Composite trapezoidal rule over `samples`, each separated by `spacing`.
+///
+/// `spacing` is not required to be positive:
+/// - `spacing = 0` always yields an area of exactly `0`, for any samples,
+///   since every sample pair spans zero width.
+/// - `spacing < 0` yields the exact negation of the result for the same
+///   samples with `spacing.abs()`, consistent with the standard calculus
+///   identity `integral(b, a) == -integral(a, b)`: reversing the direction
+///   you walk the samples in reverses the sign of the accumulated area.
+///
+/// Both cases are ordinary (never refused) and are covered by
+/// `trapezoidal_integral_zero_and_negative_spacing_are_well_defined`.
 fn trapezoidal_integral(
     samples: &[Decimal],
     spacing: Decimal,
