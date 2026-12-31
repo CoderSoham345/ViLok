@@ -28,7 +28,8 @@ from the package version. Existing tasks retain their positional grammar.
 | --- | --- | --- | --- |
 | 1.0.0 | Approved | Default (`candidate-library`) | [Text](#text), [JSON](#json), [CSV](#csv), [quantities and units](#quantities-and-units) |
 | 1.1.0 | Approved | Default (`candidate-library`) | 1.0.0 plus [eight math, statistics and text calls](#math-statistics-and-text-added-in-110) |
-| 1.1.0-candidate | 1.1.0 plus sixteen opt-in aliases, not approved | Explicit `candidate-library-extended` | [Calls that repeat existing wording](library-extension.md#same-meaning-as-existing-wording) |
+| 1.2.0 | Proposed, waiting on Sajid | Default (`candidate-library`) | 1.1.0 plus [thirteen text, statistics and math calls](library-catalog-1-2.md) |
+| 1.2.0-candidate | 1.2.0 plus sixteen opt-in aliases, not approved | Explicit `candidate-library-extended` | [Calls that repeat existing wording](library-extension.md#same-meaning-as-existing-wording) |
 | No catalog | Compatibility opt-out | `--no-default-features` | Library calls are rejected before execution |
 
 The feature names are historical; `candidate-library` is now approved.
@@ -36,7 +37,7 @@ Both catalogs use the shared Rust interpreter (native CLI and WASM
 playground when built with the matching features). The ordinary playground
 does not enable the sixteen opt-in aliases. The catalog version is selected
 by the host build, not by a ViLok statement. Error messages name it, such as
-`catalog 1.1.0`.
+`catalog 1.2.0`.
 
 From the repository root, check and run the complete approved example:
 
@@ -50,6 +51,14 @@ The eight 1.1.0 additions have their own
 
 ```sh
 cargo run --locked -- run docs/design/library-approved-extra.vilok
+```
+
+The thirteen proposed 1.2.0 additions have their own
+[runnable example](library-catalog-1-2.vilok) and
+[reference](library-catalog-1-2.md):
+
+```sh
+cargo run --locked -- run docs/design/library-catalog-1-2.vilok
 ```
 
 The sixteen opt-in aliases have separate [run instructions](library-extension.md);

@@ -24,6 +24,8 @@ pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
         }
         "math.minimum" | "math.maximum" | "math.power" | "math.square_root"
         | "math.combinations" | "math.permutations" => (vec![Number, Number], Number),
+        // Catalog 1.2.0.
+        "math.percent_change" => (vec![Number, Number], Number),
         _ => return None,
     })
 }
@@ -78,6 +80,7 @@ pub(super) fn call(name: &str, args: Vec<Value>, budget: &EvalBudget) -> Result<
             a.round_down()
         }),
         "math.minimum" => Ok(Value::Number(a.min(b))),
+        "math.percent_change" => percent_change(a, b),
         "math.maximum" => Ok(Value::Number(a.max(b))),
         "math.power" => power(a, b, budget),
         "math.square_root" => square_root(a, b, budget),
@@ -163,12 +166,32 @@ fn arrangements(combinations: bool, n: i64, k: i64, budget: &EvalBudget) -> Resu
         .map_err(|_| too_large())
 }
 
+/// `(new - old) * 100 / old`, with one division rounded like `/`
+/// (10 places, ties away from zero). A change from 0 has no percentage.
+fn percent_change(old: Decimal, new: Decimal) -> Result<Value, Fault> {
+    if old.is_zero() {
+        return Err(Fault::skippable(
+            "A percent change needs a starting value other than 0.",
+        ));
+    }
+    let hundred = Decimal::from(100);
+    checked(
+        new.checked_sub(old)
+            .and_then(|change| change.checked_mul(hundred))
+            .and_then(|scaled| scaled.checked_div(old)),
+    )
+}
+
 /// Square root rounded to `places` decimal places, ties away from zero.
 ///
 /// The integer square root is taken of the value scaled to `places + 1`
 /// digits, which is exact (floor of the true root); rounding that one extra
 /// digit then gives the correctly rounded result with no double rounding.
-fn square_root(value: Decimal, places: Decimal, budget: &EvalBudget) -> Result<Value, Fault> {
+pub(super) fn square_root(
+    value: Decimal,
+    places: Decimal,
+    budget: &EvalBudget,
+) -> Result<Value, Fault> {
     let places = whole(places, 0, MAX_ROOT_PLACES, "The number of decimal places")?;
     if value.is_negative() {
         return Err(Fault::skippable(
@@ -270,6 +293,16 @@ mod tests {
     fn data_error(name: &str, args: &[&str]) {
         let error = run(name, args).unwrap_err();
         assert!(error.skippable, "{name} {args:?}: {}", error.why);
+    }
+
+    #[test]
+    fn percent_change_is_exact_and_rejects_zero_start() {
+        ok("math.percent_change", &["80", "100"], "25");
+        ok("math.percent_change", &["100", "80"], "-20");
+        ok("math.percent_change", &["3", "4"], "33.3333333333");
+        ok("math.percent_change", &["2.50", "2.50"], "0");
+        ok("math.percent_change", &["-50", "-25"], "-50");
+        data_error("math.percent_change", &["0", "5"]);
     }
 
     #[test]

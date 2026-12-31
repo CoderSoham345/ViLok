@@ -2,7 +2,7 @@ use super::*;
 
 // Closed, versioned catalog. Names and signatures are Rust code, never
 // registrations supplied by a program. There is no symbol/module loading.
-pub(super) const VERSION: &str = if EXTENDED { "1.1.0-candidate" } else { "1.1.0" };
+pub(super) const VERSION: &str = if EXTENDED { "1.2.0-candidate" } else { "1.2.0" };
 
 /// Catalog 1.1.0 switches on the eight extension functions that add new
 /// meaning. Ordinary builds can name them whenever the pure library is on.
@@ -17,6 +17,26 @@ const APPROVED_EXTRA: [&str; 8] = [
     "text.reverse",
 ];
 
+/// Catalog 1.2.0 adds thirteen calls with new meaning: one-sided trimming,
+/// exact prefix/suffix removal, last-match search, a number check for typed
+/// answers, standard deviations, weighted means, running and windowed totals
+/// and percent change. None repeats core wording, and none touches the host.
+const CATALOG_1_2: [&str; 13] = [
+    "text.trim_start",
+    "text.trim_end",
+    "text.remove_prefix",
+    "text.remove_suffix",
+    "text.find_last",
+    "text.is_number",
+    "math.percent_change",
+    "stats.standard_deviation",
+    "stats.sample_standard_deviation",
+    "stats.weighted_mean",
+    "stats.cumulative_sums",
+    "stats.sliding_sums",
+    "stats.moving_averages",
+];
+
 /// The other sixteen extension entries repeat wording that the core already
 /// has (`sum of`, `square root of`, `split ... at` and so on). They are
 /// compiled and unit-tested in every build, but a program can only name them
@@ -24,7 +44,7 @@ const APPROVED_EXTRA: [&str; 8] = [
 const EXTENDED: bool = cfg!(feature = "candidate-library-extended");
 
 fn available(name: &str) -> bool {
-    EXTENDED || APPROVED_EXTRA.contains(&name)
+    EXTENDED || APPROVED_EXTRA.contains(&name) || CATALOG_1_2.contains(&name)
 }
 
 pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
@@ -102,6 +122,14 @@ mod tests {
                 .or_else(|| library_text_extra::signature(name));
             assert!(known.is_some(), "{name}");
             assert!(signature(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn catalog_1_2_names_are_on_and_have_signatures() {
+        for name in CATALOG_1_2 {
+            assert!(signature(name).is_some(), "{name}");
+            assert!(!APPROVED_EXTRA.contains(&name), "{name} is listed twice");
         }
     }
 

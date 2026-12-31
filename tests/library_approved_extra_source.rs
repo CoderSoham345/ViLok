@@ -72,7 +72,7 @@ fn repeated_wording_needs_the_opt_in() {
             // Unknown at check time: no step runs.
             assert!(result.output.is_empty(), "{source}");
             assert!(
-                result.message.contains("catalog 1.1.0"),
+                result.message.contains("catalog 1.2.0"),
                 "{}",
                 result.message
             );

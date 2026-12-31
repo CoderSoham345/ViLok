@@ -30,6 +30,13 @@ pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
         | "stats.maximum"
         | "stats.variance"
         | "stats.sample_variance" => (vec![numbers], Number),
+        // Catalog 1.2.0.
+        "stats.standard_deviation" | "stats.sample_standard_deviation" => {
+            (vec![numbers, Number], Number)
+        }
+        "stats.weighted_mean" => (vec![numbers, numbers], Number),
+        "stats.cumulative_sums" => (vec![numbers], numbers),
+        "stats.sliding_sums" | "stats.moving_averages" => (vec![numbers, Number], numbers),
         _ => return None,
     })
 }
@@ -171,8 +178,123 @@ pub(super) fn call(name: &str, args: Vec<Value>, budget: &EvalBudget) -> Result<
             charge(budget, values.len().saturating_mul(2))?;
             variance(&values, sample).map(Value::Number)
         }
+        "stats.standard_deviation" | "stats.sample_standard_deviation" => {
+            let sample = name == "stats.sample_standard_deviation";
+            nonempty(&values)?;
+            if sample && values.len() < 2 {
+                return Err(Fault::skippable(
+                    "A sample standard deviation needs at least two numbers.",
+                ));
+            }
+            let Some(Value::Number(places)) = args.get(1) else {
+                return Err("Expected a number of decimal places.".into());
+            };
+            charge(budget, values.len().saturating_mul(2))?;
+            let spread = variance(&values, sample)?;
+            super::library_math::square_root(spread, *places, budget)
+        }
+        "stats.weighted_mean" => {
+            let weights = numbers(&args[1], budget)?;
+            weighted_mean(&values, &weights, budget)
+        }
+        "stats.cumulative_sums" => {
+            nonempty(&values)?;
+            charge(budget, values.len())?;
+            let mut running = wide(Decimal::ZERO)?;
+            let mut out = Vec::new();
+            out.try_reserve_exact(values.len())
+                .map_err(|_| Fault::from("Could not reserve the totals."))?;
+            for &value in &values {
+                running = wide_add(&running, &wide(value)?)?;
+                out.push(narrow(&running)?);
+            }
+            number_list(out, budget)
+        }
+        "stats.sliding_sums" | "stats.moving_averages" => {
+            let window = window(&values, args.get(1))?;
+            charge(budget, values.len().saturating_mul(2))?;
+            let size = count(&values[..window])?;
+            let mut sum = total(&values[..window])?;
+            let mut out = Vec::new();
+            out.try_reserve_exact(values.len() - window + 1)
+                .map_err(|_| Fault::from("Could not reserve the window results."))?;
+            for start in 0..=values.len() - window {
+                if start > 0 {
+                    sum = wide_add(&sum, &wide(values[start + window - 1])?)?
+                        .checked_sub(&wide(values[start - 1])?, WIDE)
+                        .map_err(wide_error)?;
+                }
+                out.push(if name == "stats.sliding_sums" {
+                    narrow(&sum)?
+                } else {
+                    divide(&sum, &size)?
+                });
+            }
+            number_list(out, budget)
+        }
         _ => Err("Unknown pure statistics library function.".into()),
     }
+}
+
+/// A whole window length from 1 through the number of values.
+fn window(values: &[Decimal], length: Option<&Value>) -> Result<usize, Fault> {
+    let Some(Value::Number(length)) = length else {
+        return Err("Expected a window length.".into());
+    };
+    nonempty(values)?;
+    length
+        .to_i64()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| (1..=values.len()).contains(n))
+        .ok_or_else(|| {
+            Fault::skippable(format!(
+                "The window length must be a whole number from 1 through {}, the number of values.",
+                values.len()
+            ))
+        })
+}
+
+/// `sum(value * weight) / sum(weight)` from exact intermediates and one
+/// final division rounded like `/`. Weights may not be negative, and at
+/// least one must be above zero.
+fn weighted_mean(
+    values: &[Decimal],
+    weights: &[Decimal],
+    budget: &EvalBudget,
+) -> Result<Value, Fault> {
+    nonempty(values)?;
+    if values.len() != weights.len() {
+        return Err(Fault::skippable(format!(
+            "A weighted mean needs one weight per value: {} values but {} weights.",
+            values.len(),
+            weights.len()
+        )));
+    }
+    if weights.iter().any(|w| w.is_negative()) {
+        return Err(Fault::skippable("Weights cannot be negative."));
+    }
+    charge(budget, values.len().saturating_mul(2))?;
+    let mut weighted = wide(Decimal::ZERO)?;
+    for (&value, &weight) in values.iter().zip(weights) {
+        weighted = wide_add(&weighted, &wide_mul(&wide(value)?, &wide(weight)?)?)?;
+    }
+    let weight_total = total(weights)?;
+    if weights.iter().all(|w| w.is_zero()) {
+        return Err(Fault::skippable(
+            "A weighted mean needs at least one weight above 0.",
+        ));
+    }
+    divide(&weighted, &weight_total).map(Value::Number)
+}
+
+/// A fresh list of numbers inside the shared list limits and budget.
+fn number_list(values: Vec<Decimal>, budget: &EvalBudget) -> Result<Value, Fault> {
+    let mut list = List::new_typed(ElementKind::Decimal, ListLimits::default(), &budget.lists);
+    for value in values {
+        list.add(ListElement::decimal(value))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(Value::List(Rc::new(RefCell::new(list))))
 }
 
 /// Exact population or sample variance from one rounding:
