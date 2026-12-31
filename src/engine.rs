@@ -8,6 +8,7 @@ mod library_stats;
 mod library_text;
 mod library_text_extra;
 mod library_units;
+mod modules;
 mod nested;
 mod parser;
 mod queue;
@@ -19,6 +20,7 @@ use big_decimal::{EvalBudget, big_fault};
 mod fixed;
 mod statistics;
 use fixed::{Fixed, FixedKind, FixedPosition};
+pub use modules::{MODULES_ARE_OPT_IN, Module, ModuleProject, check_module_names};
 
 use crate::budget::{self, AnswerError, AnswerReader, Budgets, LimitedWriter};
 use crate::decimal::{Decimal, DecimalError};
@@ -3003,7 +3005,7 @@ pub fn check(source: &str) -> Result<Program<'_>, String> {
 /// The length check runs before parsing, so an oversized source never runs.
 pub fn check_with_budgets<'a>(source: &'a str, budgets: &Budgets) -> Result<Program<'a>, String> {
     budget::validate_source_len(source.len(), budgets)?;
-    parser::check_project(source, &[])
+    parser::check_project(source, &[], None)
 }
 
 /// Maximum additional task files accepted by the explicit host composition API.
@@ -3026,8 +3028,20 @@ pub fn check_project_with_budgets<'a>(
             "Choose at most {MAX_PROJECT_TASK_FILES} task files. No steps ran."
         ));
     }
+    check_total_source(
+        std::iter::once(source).chain(task_sources.iter().copied()),
+        budgets,
+    )?;
+    parser::check_project(source, task_sources, None)
+}
+
+/// Every file in a project draws on one host source budget.
+fn check_total_source<'a>(
+    parts: impl Iterator<Item = &'a str>,
+    budgets: &Budgets,
+) -> Result<(), String> {
     let mut remaining = budgets.source_bytes;
-    for part in std::iter::once(source).chain(task_sources.iter().copied()) {
+    for part in parts {
         remaining = remaining.checked_sub(part.len()).ok_or_else(|| {
             budget::SourceError::TooLarge {
                 limit: budgets.source_bytes,
@@ -3035,7 +3049,7 @@ pub fn check_project_with_budgets<'a>(
             .to_string()
         })?;
     }
-    parser::check_project(source, task_sources)
+    Ok(())
 }
 
 impl<'a> Program<'a> {
@@ -3086,6 +3100,9 @@ impl<'a> Program<'a> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "candidate-modules"))]
+mod module_tests;
 
 #[cfg(test)]
 mod try_tests;

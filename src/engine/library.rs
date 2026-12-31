@@ -43,6 +43,9 @@ const CATALOG_1_2: [&str; 13] = [
 /// when the host opts in with `candidate-library-extended`.
 const EXTENDED: bool = cfg!(feature = "candidate-library-extended");
 
+/// The first word of every catalog name. A host module cannot reuse one.
+pub(super) const GROUPS: [&str; 6] = ["csv", "json", "math", "stats", "text", "units"];
+
 fn available(name: &str) -> bool {
     EXTENDED || APPROVED_EXTRA.contains(&name) || CATALOG_1_2.contains(&name)
 }

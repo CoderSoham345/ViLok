@@ -81,12 +81,15 @@ fn read_source(path: &Path, budgets: &Budgets) -> Result<String, String> {
 }
 
 struct SourceFile {
+    /// The name chosen with '--module'; the entry and task files have none.
+    module: Option<String>,
     path: PathBuf,
     text: String,
 }
 
 struct ProjectInput {
     entry: SourceFile,
+    /// Task files in argument order, then modules sorted by name.
     tasks: Vec<SourceFile>,
 }
 
@@ -106,9 +109,19 @@ impl ProjectInput {
         None
     }
 
-    fn check(&self, budgets: &Budgets) -> Result<engine::Program<'_>, String> {
-        let tasks: Vec<_> = self.tasks.iter().map(|file| file.text.as_str()).collect();
-        engine::check_project_with_budgets(&self.entry.text, &tasks, budgets)
+    fn linked(&self) -> engine::ModuleProject<'_> {
+        let mut tasks = Vec::new();
+        let mut modules = Vec::new();
+        for file in &self.tasks {
+            match &file.module {
+                Some(name) => modules.push(engine::Module {
+                    name,
+                    source: &file.text,
+                }),
+                None => tasks.push(file.text.as_str()),
+            }
+        }
+        engine::ModuleProject::new(&self.entry.text, tasks, modules)
     }
 
     fn diagnostic_json(&self, message: &str) -> String {
@@ -155,6 +168,9 @@ impl ProjectInput {
                     preceding + count,
                     file.path
                 );
+                if let Some(name) = &file.module {
+                    let _ = write!(result, " (module '{name}')");
+                }
             }
             preceding += count;
         }
@@ -174,10 +190,21 @@ fn project_input(
 ) -> Result<ProjectInput, String> {
     let mut task_paths = Vec::new();
     while let Some(flag) = args.next() {
-        if flag != "--tasks" {
+        let (module, path) = if flag == "--tasks" {
+            (None, PathBuf::from(args.next().ok_or(USAGE)?))
+        } else if flag == "--module" {
+            if !cfg!(feature = "candidate-modules") {
+                return Err(engine::MODULES_ARE_OPT_IN.into());
+            }
+            let choice = args.next();
+            let (name, path) = choice
+                .as_deref()
+                .and_then(|choice| choice.to_str()?.split_once('='))
+                .ok_or("Write a module like '--module money=tasks/money.vilok'.")?;
+            (Some(name.to_owned()), PathBuf::from(path))
+        } else {
             return Err(USAGE.into());
-        }
-        let path = PathBuf::from(args.next().ok_or(USAGE)?);
+        };
         if path.extension().is_none_or(|ext| ext != "vilok")
             || path
                 .components()
@@ -186,18 +213,27 @@ fn project_input(
             return Err("Choose a relative .vilok task file inside the entry program's folder, without '..'.".into());
         }
         if task_paths.len() == engine::MAX_PROJECT_TASK_FILES {
+            let files = if module.is_some() {
+                "task files and modules in total"
+            } else {
+                "task files"
+            };
             return Err(format!(
-                "Choose at most {} task files. No steps ran.",
+                "Choose at most {} {files}. No steps ran.",
                 engine::MAX_PROJECT_TASK_FILES
             ));
         }
-        task_paths.push(path);
+        task_paths.push((module, path));
     }
+    // Task files keep their argument order; the order of modules never matters.
+    task_paths.sort_by(|(left, _), (right, _)| left.cmp(right));
+    engine::check_module_names(task_paths.iter().filter_map(|(name, _)| name.as_deref()))?;
 
     if task_paths.is_empty() {
         let entry_text = read_source(&entry, budgets)?;
         return Ok(ProjectInput {
             entry: SourceFile {
+                module: None,
                 path: entry,
                 text: entry_text,
             },
@@ -228,18 +264,22 @@ fn project_input(
     let mut seen = HashSet::from([entry_path]);
     let mut remaining = budgets.source_bytes - entry_text.len();
     let mut tasks = Vec::new();
-    for path in task_paths {
+    for (module, path) in task_paths {
+        let (label, start) = match &module {
+            Some(name) => (format!("module '{name}'"), format!("Module '{name}'")),
+            None => ("task".into(), "Task".into()),
+        };
         let resolved = fs::canonicalize(root.join(&path))
-            .map_err(|_| format!("Could not locate task file {path:?}."))?;
+            .map_err(|_| format!("Could not locate {label} file {path:?}."))?;
         if !resolved.starts_with(&root)
             || !fs::metadata(&resolved).is_ok_and(|metadata| metadata.is_file())
         {
             return Err(format!(
-                "Task file {path:?} must be a regular file inside the project folder."
+                "{start} file {path:?} must be a regular file inside the project folder."
             ));
         }
         if !seen.insert(resolved.clone()) {
-            return Err(format!("Task file {path:?} has already been selected."));
+            return Err(format!("{start} file {path:?} has already been selected."));
         }
         let partial_budget = Budgets {
             source_bytes: remaining,
@@ -247,15 +287,16 @@ fn project_input(
         };
         let text = read_source(&resolved, &partial_budget).map_err(|error| {
             format!(
-                "Task file {path:?}: {error} Combined source budget: {}.",
+                "{start} file {path:?}: {error} Combined source budget: {}.",
                 budget::format_bytes(budgets.source_bytes)
             )
         })?;
         remaining -= text.len();
-        tasks.push(SourceFile { path, text });
+        tasks.push(SourceFile { module, path, text });
     }
     Ok(ProjectInput {
         entry: SourceFile {
+            module: None,
             path: entry,
             text: entry_text,
         },
@@ -281,6 +322,11 @@ fn cli() -> Result<(), String> {
                 "ViLok {}\nCommands:\n  demo\n  check <file.vilok>\n  diagnostics <file.vilok>\n  run <file.vilok>\nAdd --tasks <relative/file.vilok> after a program path (repeat for additional task files).",
                 env!("CARGO_PKG_VERSION")
             );
+            if cfg!(feature = "candidate-modules") {
+                println!(
+                    "Candidate: add --module <name>=<relative/file.vilok> to call its tasks as name.task (repeat for more modules)."
+                );
+            }
             return Ok(());
         }
         Some("chek") => {
@@ -307,7 +353,8 @@ fn cli() -> Result<(), String> {
     };
     let entry = PathBuf::from(args.next().ok_or(USAGE)?);
     let project = project_input(entry, args, &budgets)?;
-    let checked = project.check(&budgets);
+    let linked = project.linked();
+    let checked = linked.check(&budgets);
     if command == "diagnostics" {
         match checked {
             Ok(_) => println!("{{\"diagnostics\":[],\"passed\":true}}"),
@@ -323,7 +370,10 @@ fn cli() -> Result<(), String> {
     } else {
         println!("Check passed. No steps ran.");
         for file in &project.tasks {
-            println!("Included task file: {:?}", file.path);
+            match &file.module {
+                Some(name) => println!("Included module '{name}': {:?}", file.path),
+                None => println!("Included task file: {:?}", file.path),
+            }
         }
     }
     Ok(())

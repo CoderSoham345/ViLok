@@ -1,0 +1,71 @@
+# Named modules (candidate)
+
+> Status: an opt-in prototype, not approved syntax. Ordinary builds leave it
+> out. Sajid decides whether any of it becomes part of ViLok.
+
+A project can already [share task files](explicit-project-composition.md), but
+all of those tasks live under one set of names. With named modules, the person
+running the program gives each file a name. A program then calls `goods.total`
+or `shipping.total`, and the two tasks never clash.
+
+## Try it
+
+The [shop order example](../examples/named-modules/main.vilok) uses three
+modules. [Goods](../examples/named-modules/modules/goods.vilok) and
+[shipping](../examples/named-modules/modules/shipping.vilok) both define a task
+named `total`, and [receipt](../examples/named-modules/modules/receipt.vilok)
+calls both. Run this from the repository root:
+
+```sh
+cargo run --locked --features candidate-modules -- run examples/named-modules/main.vilok --module goods=modules/goods.vilok --module shipping=modules/shipping.vilok --module receipt=modules/receipt.vilok
+```
+
+It prints the [expected output](../examples/named-modules/expected-output.txt),
+ending with `To pay: 29`. Replace `run` with `check` or `diagnostics` to look
+for mistakes without running any steps.
+
+## Rules
+
+- `--module name=file.vilok` names a file. Repeat it for more files. The order
+  does not matter: modules are always read in alphabetical order.
+- A module file holds only tasks and notes, like a `--tasks` file. The same path
+  rules apply: a relative `.vilok` path inside the entry program's folder.
+- Write `goods.total` wherever a task name can go: after `to` in `set`, after
+  `set ... as number to`, after `do`, and after `using` in `map` and `filter`.
+- Inside a module, call its own tasks by their short names. Call another
+  module's tasks by their full names.
+- A module cannot see tasks in the entry program or in `--tasks` files. Those
+  files still share one set of names with the entry program.
+- A value can have the same name as a module, or as a task in another module.
+  `goods` alone is a value; `goods.total` is always a task.
+- A module name follows the ordinary name rule and has at most 64 letters. The
+  library group names `csv`, `json`, `math`, `stats`, `text` and `units` are
+  taken.
+- Inputs, return kinds and recursion are checked across modules before any step
+  runs. Tasks keep private values, copied inputs and the same run limits.
+- All files share one source budget. A project has at most 64 tasks, and at most
+  64 task files and modules in total.
+
+A Rust host can do the same with text already in memory, using
+`vilok::engine::ModuleProject`. It opens no files. Keep the `ModuleProject`
+while its checked program is in use, because it owns the full task names.
+
+## Limitations
+
+- A program cannot name, import or look for a module. Only the host can.
+- Every task in a module can be called from outside. There are no private tasks,
+  nested modules, shorter aliases or shared values.
+- Inside `goods`, writing `goods.total` is an error that suggests `total`.
+- The browser playground still has one source box, so it cannot use modules.
+- Editor highlighting and the language server do not know about qualified names.
+
+## Run the engine tests in WebAssembly
+
+The language tests use only text in memory, so the same file can run natively
+and in WebAssembly. This needs the `wasm32-wasip1` Rust target and a WASI
+runner such as [Wasmtime](https://wasmtime.dev/):
+
+```sh
+cargo test --locked --features candidate-modules --lib module_tests
+CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime cargo test --locked --features candidate-modules --target wasm32-wasip1 --lib module_tests
+```

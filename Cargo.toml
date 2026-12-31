@@ -34,3 +34,7 @@ candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "
 # wording (stats.sum, math.square_root, text.split and so on) until Sajid
 # decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]
+
+# Unapproved prototype: host-named modules and qualified task references such as
+# `money.total`. Off by default until Sajid decides on it.
+candidate-modules = []

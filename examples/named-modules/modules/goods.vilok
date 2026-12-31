@@ -1,0 +1,11 @@
+note Prices of goods. Another module has a task named total too.
+task member_price using price as number
+    give back price * 0.9
+end task
+task total using prices as list of number
+    set so_far to 0
+    for each price in prices
+        set so_far to so_far + price
+    end for
+    give back so_far
+end task
