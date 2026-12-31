@@ -118,6 +118,7 @@
         <button id="findCloseBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Close find bar">Close</button>
       </div>
 
+      <p class="first-use-hint" aria-label="First-use instructions"><strong>Check</strong> validates syntax without running. <strong>Run</strong> executes your code and prints results in <strong>Output</strong>.</p>
       <div class="editor-shell">
         <div id="gutter" class="gutter" aria-hidden="true"></div>
         <div class="editor-stage">
@@ -137,7 +138,7 @@
 
       <div class="pane-footer">
         <span id="cursorStatus">Ln 1, Col 1</span>
-        <span id="engineStatus" class="status-badge" aria-live="polite">Loading WebAssembly…</span>
+        <span id="engineStatus" class="status-badge" aria-live="polite">Loading WebAssemblyâ€¦</span>
       </div>
     </section>
 
@@ -156,7 +157,7 @@
       <div class="input-panel">
         <div class="input-header">
           <label for="inputLines">Input lines (one answer per line for <code>ask</code>)</label>
-          <span class="input-hint">Passed upfront to WebAssembly</span>
+          <span class="input-hint">Enter one answer per line (not saved)</span>
         </div>
         <textarea
           id="inputLines"

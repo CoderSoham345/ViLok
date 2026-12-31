@@ -748,3 +748,17 @@ body {
     transition: none !important;
   }
 }
+
+.first-use-hint {
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--muted, #94a3b8);
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  background: transparent;
+}
+.first-use-hint strong {
+  color: var(--text, inherit);
+  font-weight: 600;
+}
