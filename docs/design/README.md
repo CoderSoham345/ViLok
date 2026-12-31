@@ -32,7 +32,7 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | [Program structure](program-structure.md) | Notes, tasks, private names, several files, add-ons |
 | [Error handling](error-handling.md) | Message shape, `try` / `otherwise`, when to retry, and the candidate `try` implementation |
 | [Structured failure](structured-failure.md) | Failure classes, `try`/`otherwise` semantics and the engine-integration path |
-| [Work allowance](work-allowance.md) | Proposal for refusing an operation while enough work is left to save |
+| [Closing steps](closing-steps.md) | Proposal for saving typed records before a run reaches its step limit |
 | [Permission language](permission-language.md) | `allow` lines, approval screens, risky steps |
 | [Read-only capability proof](read-only-capability-proof.md) | Strengthened policy, threat matrix, native Windows evidence, comparison and go/no-go criteria |
 | [Text operations](text-operations.md) | Approved text operations plus proposed trim, replace, split, join and substring forms |
