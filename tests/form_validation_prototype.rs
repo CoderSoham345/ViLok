@@ -73,7 +73,10 @@ fn invalid_number_and_empty_required_text_reject_atomically() {
         }
     );
     assert_eq!(form.error(AGE).unwrap(), Some("Age must be a number."));
-    assert_eq!(form.error(CONSENT).unwrap(), Some("Consent must be accepted."));
+    assert_eq!(
+        form.error(CONSENT).unwrap(),
+        Some("Consent must be accepted.")
+    );
     assert_eq!(form.error(NAME).unwrap(), None);
     assert_eq!(
         form.errors(),
@@ -118,19 +121,28 @@ fn correction_clears_stale_error_and_recovery_commits_all_fields() {
             error_count: 2,
         }
     );
-    assert_eq!(form.error(AGE).unwrap(), Some("Age is above the allowed maximum."));
+    assert_eq!(
+        form.error(AGE).unwrap(),
+        Some("Age is above the allowed maximum.")
+    );
 
     // Editing one field clears only that field's stale error.
     form.dispatch(Event::Edit(NAME, "Asha")).unwrap();
     assert_eq!(form.error(NAME).unwrap(), None);
-    assert_eq!(form.error(AGE).unwrap(), Some("Age is above the allowed maximum."));
+    assert_eq!(
+        form.error(AGE).unwrap(),
+        Some("Age is above the allowed maximum.")
+    );
 
     form.dispatch(Event::Edit(AGE, "31.5")).unwrap();
     assert_eq!(form.error(AGE).unwrap(), None);
     assert_eq!(submit(&mut form), SubmitOutcome::Committed);
     assert!(form.errors().is_empty());
     assert_eq!(form.committed(NAME).unwrap(), &Value::Text("Asha".into()));
-    assert_eq!(form.committed(AGE).unwrap(), &Value::Number(decimal("31.5")));
+    assert_eq!(
+        form.committed(AGE).unwrap(),
+        &Value::Number(decimal("31.5"))
+    );
     // Optional blank text commits as Empty, not as an error.
     assert_eq!(form.committed(NICKNAME).unwrap(), &Value::Empty);
     assert_eq!(form.committed(CONSENT).unwrap(), &Value::Boolean(true));
@@ -200,14 +212,29 @@ fn construction_and_event_bounds_are_enforced_without_mutating_state() {
         },
         initial: "thirty",
     }];
-    assert_eq!(Form::new(&bad_initial).err(), Some(Error::InvalidInitial(AGE)));
+    assert_eq!(
+        Form::new(&bad_initial).err(),
+        Some(Error::InvalidInitial(AGE))
+    );
 
     let mut form = signup_form();
-    assert_eq!(form.dispatch(Event::Edit(Id(99), "x")).err(), Some(Error::UnknownId(Id(99))));
-    assert_eq!(form.dispatch(Event::Edit(CONSENT, "true")).err(), Some(Error::WrongKind(CONSENT)));
-    assert_eq!(form.dispatch(Event::SetBoolean(NAME, true)).err(), Some(Error::WrongKind(NAME)));
+    assert_eq!(
+        form.dispatch(Event::Edit(Id(99), "x")).err(),
+        Some(Error::UnknownId(Id(99)))
+    );
+    assert_eq!(
+        form.dispatch(Event::Edit(CONSENT, "true")).err(),
+        Some(Error::WrongKind(CONSENT))
+    );
+    assert_eq!(
+        form.dispatch(Event::SetBoolean(NAME, true)).err(),
+        Some(Error::WrongKind(NAME))
+    );
     let oversized = "x".repeat(MAX_TEXT_BYTES + 1);
-    assert_eq!(form.dispatch(Event::Edit(NAME, &oversized)).err(), Some(Error::TextTooLong(NAME)));
+    assert_eq!(
+        form.dispatch(Event::Edit(NAME, &oversized)).err(),
+        Some(Error::TextTooLong(NAME))
+    );
     assert_eq!(form.draft(NAME).unwrap(), "Maya");
     assert_eq!(form.committed(NAME).unwrap(), &Value::Text("Maya".into()));
 }
@@ -223,7 +250,10 @@ fn event_work_is_capped_and_rejection_preserves_state() {
         form.dispatch(Event::Edit(NICKNAME, "changed")).err(),
         Some(Error::WorkBudgetExceeded)
     );
-    assert_eq!(form.dispatch(Event::Submit).err(), Some(Error::WorkBudgetExceeded));
+    assert_eq!(
+        form.dispatch(Event::Submit).err(),
+        Some(Error::WorkBudgetExceeded)
+    );
     assert_eq!(form.draft(NICKNAME).unwrap(), "ash");
     assert_eq!(form.committed(NICKNAME).unwrap(), &Value::Empty);
     assert_eq!(form.committed(NAME).unwrap(), &Value::Text("Maya".into()));
