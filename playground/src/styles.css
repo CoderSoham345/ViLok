@@ -337,7 +337,12 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(340px, 1.35fr) minmax(280px, 1fr) minmax(260px, 0.85fr);
+  grid-template-columns:
+    var(--pane-editor-col, minmax(340px, 1.35fr))
+    8px
+    var(--pane-output-col, minmax(280px, 1fr))
+    8px
+    var(--pane-resources-col, minmax(260px, 0.85fr));
 }
 
 .pane {
@@ -345,11 +350,38 @@ body {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--border);
 }
 
-.pane:last-child {
-  border-right: 0;
+.pane-resizer {
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+}
+
+.pane-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--border);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+.pane-resizer:hover::before,
+.pane-resizer:focus-visible::before,
+.pane-resizer.dragging::before {
+  width: 3px;
+  background: var(--accent, #58a6ff);
+}
+
+.pane-resizer:focus-visible {
+  outline: 2px solid var(--accent, #58a6ff);
+  outline-offset: -2px;
 }
 
 .pane-header {
@@ -732,6 +764,10 @@ body {
 
   .pane {
     border-right: 0;
+  }
+
+  .pane-resizer {
+    display: none;
   }
 
   .workspace[data-mobile-pane="editor"] .pane-output,
