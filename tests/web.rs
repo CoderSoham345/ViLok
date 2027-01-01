@@ -1284,3 +1284,28 @@ fn playground_check_and_run_keep_focus_and_announce_results() {
     assert!(ui.contains("attr(&btn, \"aria-disabled\""));
     assert!(css.contains(".btn[aria-disabled=\"true\"]"));
 }
+
+#[test]
+fn playground_mobile_pane_switcher_accessibility() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
+    let rs = fs::read_to_string(root.join("web-ui/src/playground.rs")).unwrap();
+
+    // Buttons expose active state and link to their respective panes.
+    assert!(html.contains(
+        "data-mobile-pane=\"editor\" aria-pressed=\"true\" aria-controls=\"paneEditor\""
+    ));
+    assert!(html.contains(
+        "data-mobile-pane=\"output\" aria-pressed=\"false\" aria-controls=\"paneOutput\""
+    ));
+    assert!(html.contains(
+        "data-mobile-pane=\"resources\" aria-pressed=\"false\" aria-controls=\"paneResources\""
+    ));
+    assert!(html.contains("id=\"paneEditor\""));
+    assert!(html.contains("id=\"paneOutput\""));
+    assert!(html.contains("id=\"paneResources\""));
+
+    // Runtime handler updates aria-pressed and restores focus off hidden panes.
+    assert!(rs.contains("attr(&b, \"aria-pressed\""));
+    assert!(rs.contains("active_el.closest(\".pane\")"));
+}
