@@ -102,50 +102,57 @@ fn search() {
     spawn_local(async move {
         let result = search_index().await;
         let current_q = input("searchInput").value().trim().to_lowercase();
-        if seq != SEARCH_SEQ.load(Ordering::SeqCst) || current_q != q {
+        let latest_seq = SEARCH_SEQ.load(Ordering::SeqCst);
+        let (entries_owned, is_error) = match result {
+            Ok(list) => (list, false),
+            Err(_) => (Vec::new(), true),
+        };
+        let haystacks: Vec<String> = entries_owned
+            .iter()
+            .map(|item| format!("{} {}", item.summary, item.keywords))
+            .collect();
+        let refs: Vec<(&str, &str)> = entries_owned
+            .iter()
+            .zip(haystacks.iter())
+            .map(|(item, h)| (item.title.as_str(), h.as_str()))
+            .collect();
+        let Some(view) = apply_search_result(seq, latest_seq, &q, &current_q, &refs, is_error)
+        else {
             return;
-        }
+        };
         let results = get("searchResults");
         clear(&results);
-        match result {
-            Ok(entries) => {
-                let entries = entries
-                    .iter()
-                    .filter(|item| {
-                        format!("{} {} {}", item.title, item.summary, item.keywords)
-                            .to_lowercase()
-                            .contains(&q)
-                    })
-                    .take(12)
-                    .collect::<Vec<_>>();
-                if entries.is_empty() {
-                    render_search_status(
-                        &results,
-                        "No matching pages found",
-                        &format!(
-                            "No local docs matched \"{q}\". Try a shorter keyword or clear the search."
-                        ),
-                        Some("Clear search"),
-                        true,
-                    );
-                    return;
-                }
-                for e in entries {
-                    let link = element("a", "search-item", "");
-                    attr(&link, "href", &e.url);
-                    append(&link, &element("div", "search-item-title", &e.title));
-                    append(
-                        &link,
-                        &element(
-                            "div",
-                            "search-item-meta",
-                            &format!("{} - {}", e.category, e.summary),
-                        ),
-                    );
-                    append(&results, &link);
-                }
+        match view {
+            SearchView::Idle => {
+                render_search_status(
+                    &results,
+                    "Start searching documentation",
+                    "Type a keyword to filter local docs pages. All search stays offline on this device.",
+                    None,
+                    false,
+                );
             }
-            Err(_) => {
+            SearchView::Loading => {
+                render_search_status(
+                    &results,
+                    "Searching...",
+                    "Checking the local documentation index.",
+                    None,
+                    false,
+                );
+            }
+            SearchView::Empty => {
+                render_search_status(
+                    &results,
+                    "No matching pages found",
+                    &format!(
+                        "No local docs matched \"{q}\". Try a shorter keyword or clear the search."
+                    ),
+                    Some("Clear search"),
+                    true,
+                );
+            }
+            SearchView::Error => {
                 render_search_status(
                     &results,
                     "Search could not load",
@@ -153,6 +160,24 @@ fn search() {
                     Some("Try again"),
                     false,
                 );
+            }
+            SearchView::Results(titles) => {
+                for title in titles.into_iter().take(12) {
+                    if let Some(e) = entries_owned.iter().find(|item| item.title == title) {
+                        let link = element("a", "search-item", "");
+                        attr(&link, "href", &e.url);
+                        append(&link, &element("div", "search-item-title", &e.title));
+                        append(
+                            &link,
+                            &element(
+                                "div",
+                                "search-item-meta",
+                                &format!("{} - {}", e.category, e.summary),
+                            ),
+                        );
+                        append(&results, &link);
+                    }
+                }
             }
         }
     });
@@ -367,7 +392,6 @@ pub fn start() {
     }
 }
 
-#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 enum SearchView {
     Idle,
@@ -377,7 +401,6 @@ enum SearchView {
     Error,
 }
 
-#[cfg(test)]
 fn apply_search_result(
     request_seq: u64,
     latest_seq: u64,
