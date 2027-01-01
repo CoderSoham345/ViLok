@@ -5,7 +5,7 @@ mod table_page_query_prototype;
 #[path = "../src/table_prototype.rs"]
 mod table_prototype;
 
-use table_page_query_prototype::{page_query, PageBudget, PageRequest, SortKey};
+use table_page_query_prototype::{PageBudget, PageRequest, SortKey, page_query};
 use table_prototype::{Cell, Column, ColumnKind, Table, TableBudget};
 
 fn schema() -> Vec<Column> {
