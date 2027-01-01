@@ -518,7 +518,9 @@ fn mobile_pane(name: &str) {
                 .into_iter()
                 .find(|b| b.get_attribute("data-mobile-pane").as_deref() == Some(name))
         {
-            let _ = btn.focus();
+            if let Some(html_btn) = btn.dyn_ref::<web_sys::HtmlElement>() {
+                let _ = html_btn.focus();
+            }
         }
     }
 }
@@ -842,7 +844,9 @@ fn set_shortcuts_open(open: bool, restore_focus: bool) {
     if open {
         let _ = get("shortcutsCloseBtn").focus();
     } else if restore_focus {
-        let _ = btn.focus();
+        if let Some(html_btn) = btn.dyn_ref::<web_sys::HtmlElement>() {
+            let _ = html_btn.focus();
+        }
     }
 }
 fn wire() {
