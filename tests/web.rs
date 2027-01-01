@@ -1348,7 +1348,9 @@ fn playground_syntax_reference_approved_snippets_check() {
         checked >= 5,
         "expected at least 5 Approved snippets, got {checked}"
     );
+}
 
+#[test]
 fn examples_gallery_filter_ux_markup_and_handlers() {
     let site_rs = std::fs::read_to_string("src/web/site.rs").unwrap();
     assert!(site_rs.contains("id=\"exampleMatchCount\""));
@@ -1359,5 +1361,4 @@ fn examples_gallery_filter_ux_markup_and_handlers() {
     assert!(wasm_rs.contains("fn reset_gallery_filters()"));
     assert!(wasm_rs.contains("Showing {visible} of {total}"));
     assert!(wasm_rs.contains("inp.focus()"));
- main
 }
