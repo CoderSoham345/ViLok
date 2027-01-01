@@ -19,3 +19,7 @@
 
 - `src/whole_number_helpers_prototype.rs` — thin wrapper re-exporting #146 helpers plus `sign`, `is_even`, and `is_odd`
 - `tests/whole_number_helpers_prototype.rs` — deterministic Cargo integration tests.
+
+## Source candidate (#225)
+
+The default-off `candidate-whole-number-library` feature exposes six checked calls in the existing `math` namespace: `math.gcd`, `math.lcm`, `math.sign`, `math.is_divisible`, `math.is_even`, `math.is_odd`. They reuse the #146 and #254 primitives, including a per-division run-wide meter. Operands are ordinary whole Numbers; fractional inputs and zero divisors are recoverable data errors, while unrepresentable results and exhausted work are fatal. No unrelated primality or clamp feature is included. Run `cargo run --locked --features candidate-whole-number-library -- run examples/candidates/whole-number-planning.vilok`. Candidate names are not enabled by default or by the older alias feature.

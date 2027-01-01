@@ -24,6 +24,8 @@ pub mod uri_prototype;
 pub mod web;
 #[cfg(feature = "candidate-graph-library")]
 mod weighted_graph_prototype;
+#[cfg(feature = "candidate-whole-number-library")]
+pub mod whole_number_helpers_prototype;
 
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;

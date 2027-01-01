@@ -68,3 +68,26 @@ fn validates_operands_before_lcm_zero_rule_and_checks_overflow() {
     let es = gcd(w(48), w(18), MathLimits { max_steps: 1 }).unwrap_err();
     assert_eq!(es.kind, MathErrorKind::StepLimitExceeded);
 }
+
+#[test]
+fn shared_meter_can_stop_euclidean_work_before_the_next_division() {
+    use whole_number_helpers_prototype::{MathError, gcd_metered, lcm_metered};
+    let mut spent = 0;
+    assert_eq!(
+        gcd_metered(w(84), w(126), || {
+            spent += 1;
+            Ok(())
+        })
+        .unwrap(),
+        42
+    );
+    assert_eq!(spent, 3);
+    let err = lcm_metered(w(84), w(126), || {
+        Err(MathError {
+            kind: MathErrorKind::StepLimitExceeded,
+            message: "shared limit".into(),
+        })
+    })
+    .unwrap_err();
+    assert_eq!(err.kind, MathErrorKind::StepLimitExceeded);
+}

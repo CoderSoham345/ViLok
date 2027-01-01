@@ -66,20 +66,34 @@ fn checked_abs_i128(n: i128) -> Result<i128, MathError> {
     })
 }
 
-pub fn gcd(a: ExactNumber, b: ExactNumber, limits: MathLimits) -> Result<i128, MathError> {
-    let mut x = checked_abs_i128(require_whole_int(a)?)?;
-    let mut y = checked_abs_i128(require_whole_int(b)?)?;
-    let mut steps = 0usize;
-    while y != 0 {
-        steps = steps.checked_add(1).ok_or_else(|| {
-            MathError::new(MathErrorKind::StepLimitExceeded, "step counter overflow")
-        })?;
-        if steps > limits.max_steps {
-            return Err(MathError::new(
+// Charge each Euclidean division before performing it. The existing synthetic
+// API supplies a per-call meter; source-level callers supply the run-wide meter.
+fn local_meter(limits: MathLimits) -> impl FnMut() -> Result<(), MathError> {
+    let mut remaining = limits.max_steps;
+    move || {
+        remaining = remaining.checked_sub(1).ok_or_else(|| {
+            MathError::new(
                 MathErrorKind::StepLimitExceeded,
                 format!("gcd exceeded max_steps ({})", limits.max_steps),
-            ));
-        }
+            )
+        })?;
+        Ok(())
+    }
+}
+
+pub fn gcd(a: ExactNumber, b: ExactNumber, limits: MathLimits) -> Result<i128, MathError> {
+    gcd_metered(a, b, local_meter(limits))
+}
+
+pub fn gcd_metered(
+    a: ExactNumber,
+    b: ExactNumber,
+    mut tick: impl FnMut() -> Result<(), MathError>,
+) -> Result<i128, MathError> {
+    let mut x = checked_abs_i128(require_whole_int(a)?)?;
+    let mut y = checked_abs_i128(require_whole_int(b)?)?;
+    while y != 0 {
+        tick()?;
         let r = x % y;
         x = y;
         y = r;
@@ -88,12 +102,20 @@ pub fn gcd(a: ExactNumber, b: ExactNumber, limits: MathLimits) -> Result<i128, M
 }
 
 pub fn lcm(a: ExactNumber, b: ExactNumber, limits: MathLimits) -> Result<i128, MathError> {
+    lcm_metered(a, b, local_meter(limits))
+}
+
+pub fn lcm_metered(
+    a: ExactNumber,
+    b: ExactNumber,
+    tick: impl FnMut() -> Result<(), MathError>,
+) -> Result<i128, MathError> {
     let x = checked_abs_i128(require_whole_int(a)?)?;
     let y = checked_abs_i128(require_whole_int(b)?)?;
     if x == 0 || y == 0 {
         return Ok(0);
     }
-    let g = gcd(
+    let g = gcd_metered(
         ExactNumber {
             unscaled: x,
             scale: 0,
@@ -102,7 +124,7 @@ pub fn lcm(a: ExactNumber, b: ExactNumber, limits: MathLimits) -> Result<i128, M
             unscaled: y,
             scale: 0,
         },
-        limits,
+        tick,
     )?;
     (x / g).checked_mul(y).ok_or_else(|| {
         MathError::new(

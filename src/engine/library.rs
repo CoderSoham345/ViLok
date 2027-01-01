@@ -79,6 +79,18 @@ pub(super) fn enabled_groups() -> &'static [&'static str] {
 }
 
 fn available(name: &str) -> bool {
+    // Whole-number candidates are independent from the older alias opt-in.
+    if matches!(
+        name,
+        "math.gcd"
+            | "math.lcm"
+            | "math.sign"
+            | "math.is_divisible"
+            | "math.is_even"
+            | "math.is_odd"
+    ) {
+        return cfg!(feature = "candidate-whole-number-library");
+    }
     EXTENDED || APPROVED_EXTRA.contains(&name) || CATALOG_1_2.contains(&name)
 }
 

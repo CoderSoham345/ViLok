@@ -39,6 +39,8 @@ candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "
 # wording (stats.sum, math.square_root, text.split and so on) until Sajid
 # decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]
+# Proposal-only exact whole-number calls in the existing math namespace (#225).
+candidate-whole-number-library = ["candidate-library"]
 # Exact matrix and vector library calls remain opt-in until separately approved.
 candidate-matrix-library = ["candidate-library", "candidate-fixed-collections"]
 

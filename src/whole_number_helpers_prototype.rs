@@ -3,7 +3,10 @@
 #[path = "integer_math_prototype.rs"]
 mod integer_math;
 
-pub use integer_math::{ExactNumber, MathError, MathErrorKind, MathLimits, gcd, is_divisible, lcm};
+pub use integer_math::{
+    ExactNumber, MathError, MathErrorKind, MathLimits, gcd, gcd_metered, is_divisible, lcm,
+    lcm_metered,
+};
 
 fn require_whole(d: ExactNumber) -> Result<i128, MathError> {
     if d.scale == 0 {
