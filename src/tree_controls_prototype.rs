@@ -124,7 +124,7 @@ impl TreeControl {
         }
 
         // Validate acyclicity and max depth from every node upward.
-        for (&id, _) in &nodes {
+        for &id in nodes.keys() {
             let mut seen = BTreeSet::new();
             let mut curr = Some(id);
             let mut depth = 0usize;
@@ -215,15 +215,15 @@ impl TreeControl {
 
         if !expanded {
             let visible = self.visible_order()?;
-            if let Some(f) = self.focused {
-                if !visible.contains(&f) {
-                    self.focused = Some(id);
-                }
+            if let Some(f) = self.focused
+                && !visible.contains(&f)
+            {
+                self.focused = Some(id);
             }
-            if let Some(s) = self.selected {
-                if !visible.contains(&s) {
-                    self.selected = Some(id);
-                }
+            if let Some(s) = self.selected
+                && !visible.contains(&s)
+            {
+                self.selected = Some(id);
             }
         }
         Ok(())
@@ -260,11 +260,11 @@ impl TreeControl {
         let mut stack = vec![id];
         while let Some(curr) = stack.pop() {
             Self::tick_work(&mut work, self.limits.max_work)?;
-            if to_remove.insert(curr) {
-                if let Some(node) = self.nodes.get(&curr) {
-                    for &child in &node.children {
-                        stack.push(child);
-                    }
+            if to_remove.insert(curr)
+                && let Some(node) = self.nodes.get(&curr)
+            {
+                for &child in &node.children {
+                    stack.push(child);
                 }
             }
         }
@@ -288,15 +288,15 @@ impl TreeControl {
             match current {
                 Some(c) if visible_after.contains(&c) => Some(c),
                 _ => {
-                    if let Some(pid) = parent_id {
-                        if visible_after.contains(&pid) {
-                            return Some(pid);
-                        }
+                    if let Some(pid) = parent_id
+                        && visible_after.contains(&pid)
+                    {
+                        return Some(pid);
                     }
-                    if let Some(prev) = fallback_before {
-                        if visible_after.contains(&prev) {
-                            return Some(prev);
-                        }
+                    if let Some(prev) = fallback_before
+                        && visible_after.contains(&prev)
+                    {
+                        return Some(prev);
                     }
                     visible_after.first().copied()
                 }
