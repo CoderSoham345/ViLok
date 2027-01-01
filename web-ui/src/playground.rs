@@ -1034,9 +1034,10 @@ fn wire() {
             });
         }
     });
-    const TABS: [(&str, &str); 3] = [
+    const TABS: [(&str, &str); 4] = [
         ("tabLearn", "panelLearn"),
         ("tabGallery", "panelGallery"),
+        ("tabSyntax", "panelSyntax"),
         ("tabAi", "panelAi"),
     ];
     for (id, _) in TABS {
@@ -1138,7 +1139,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Variables & IO",
         title: "Store and print values",
         status: "Approved",
-        snippet: "name = \"ViLok\"\nshow name",
+        snippet: "let name = \"ViLok\"\nshow name",
         note: "Assign values with = and print with show.",
     },
     SyntaxEntry {
@@ -1152,7 +1153,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Control Flow",
         title: "Conditional branch",
         status: "Approved",
-        snippet: "if x > 0\n  show \"positive\"\nelse\n  show \"zero or negative\"\nend if",
+        snippet: "let x = 1\nif x > 0:\n  show \"positive\"\nelse:\n  show \"zero or negative\"",
         note: "Always close blocks with matching end keyword.",
     },
     SyntaxEntry {
@@ -1173,7 +1174,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Collections & Functions",
         title: "Lists",
         status: "Approved",
-        snippet: "items = [\"a\", \"b\", \"c\"]",
+        snippet: "let items = [\"a\", \"b\", \"c\"]",
         note: "Ordered collection of values.",
     },
     SyntaxEntry {
@@ -1190,7 +1191,8 @@ fn render_syntax_items(list_el: &Element, category: &str, query: &str) {
     let q = query.trim().to_lowercase();
     let mut shown = 0usize;
     for entry in SYNTAX_REFERENCE {
-        let cat_ok = category == "All" || entry.category == category;
+        let cat_ok =
+            category.eq_ignore_ascii_case("all") || entry.category.eq_ignore_ascii_case(category);
         let q_ok = q.is_empty()
             || format!(
                 "{} {} {} {} {}",
@@ -1255,11 +1257,39 @@ fn render_syntax_reference() {
     attr(&list_el, "id", "syntaxList");
     append(&panel, &list_el);
 
+    let cat_label = element("label", "res-meta", "Category");
+    attr(&cat_label, "for", "syntaxCategorySelect");
+    let cat_sel = element("select", "search-input", "");
+    attr(&cat_sel, "id", "syntaxCategorySelect");
+    let mut cats = vec!["All"];
+    for entry in SYNTAX_REFERENCE {
+        if !cats.contains(&entry.category) {
+            cats.push(entry.category);
+        }
+    }
+    for cat in cats {
+        let opt = element("option", "", cat);
+        attr(&opt, "value", cat);
+        append(&cat_sel, &opt);
+    }
+    append(&panel, &cat_label);
+    append(&panel, &cat_sel);
     render_syntax_items(&list_el, "All", "");
-    let list_clone = list_el.clone();
+    let list_clone_q = list_el.clone();
     event(&search_inp, "input", move |_| {
         let q = input("syntaxSearchInput").value();
-        render_syntax_items(&list_clone, "All", &q);
+        let cat = optional("syntaxCategorySelect")
+            .map(|v| v.unchecked_into::<HtmlSelectElement>().value())
+            .unwrap_or_else(|| "All".to_string());
+        render_syntax_items(&list_clone_q, &cat, &q);
+    });
+    let list_clone_c = list_el.clone();
+    event(&cat_sel, "change", move |_| {
+        let q = input("syntaxSearchInput").value();
+        let cat = optional("syntaxCategorySelect")
+            .map(|v| v.unchecked_into::<HtmlSelectElement>().value())
+            .unwrap_or_else(|| "All".to_string());
+        render_syntax_items(&list_clone_c, &cat, &q);
     });
 }
 
@@ -1270,7 +1300,7 @@ fn eval_syntax_filter(items: &[(&str, &str, &str)], query: &str, category: &str)
         .iter()
         .enumerate()
         .filter(|(_, (cat, title, snippet))| {
-            let cat_ok = category == "all" || *cat == category;
+            let cat_ok = category.eq_ignore_ascii_case("all") || cat.eq_ignore_ascii_case(category);
             let text_ok = q.is_empty()
                 || title.to_lowercase().contains(&q)
                 || snippet.to_lowercase().contains(&q);
