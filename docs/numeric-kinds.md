@@ -78,7 +78,7 @@ show mixed
 Actual checker diagnostic (`cargo run --quiet -- check`):
 
 ```text
-Line 1: Did you mean 'set'? Commands are lowercase. No steps ran.
+Line 3: Use two big decimals; Number is not implicitly promoted. No steps ran.
 ```
 
 To combine them intentionally, convert explicitly through text instead of mixing kinds directly.
