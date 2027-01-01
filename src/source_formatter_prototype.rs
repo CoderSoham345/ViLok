@@ -19,8 +19,11 @@ pub fn format_source(input: &str) -> Result<String, String> {
     let mut depth: usize = 0;
     for line in input.lines() {
         let raw = line.strip_suffix('\r').unwrap_or(line);
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
+        let trimmed = raw.trim_start();
+        if trimmed.trim_end().is_empty() {
+            if out.len() + 1 > MAX_FORMAT_BYTES {
+                return Err(format!("formatted output exceeds limit {MAX_FORMAT_BYTES}"));
+            }
             out.push('\n');
             continue;
         }
@@ -29,15 +32,27 @@ pub fn format_source(input: &str) -> Result<String, String> {
         if dedent_before {
             depth = depth.saturating_sub(1);
         }
-        for _ in 0..(depth * INDENT_WIDTH) {
+        let indent_len = depth * INDENT_WIDTH;
+        if out.len() + indent_len + trimmed.len() + 1 > MAX_FORMAT_BYTES {
+            return Err(format!("formatted output exceeds limit {MAX_FORMAT_BYTES}"));
+        }
+        for _ in 0..indent_len {
             out.push(' ');
         }
-        out.push_str(&normalize_outside_literals(trimmed));
+        out.push_str(trimmed);
         out.push('\n');
 
         let indent_after = matches!(
             first,
-            "if" | "else" | "repeat" | "while" | "for" | "try" | "catch" | "task" | "count"
+            "if" | "else"
+                | "otherwise"
+                | "repeat"
+                | "while"
+                | "for"
+                | "try"
+                | "catch"
+                | "task"
+                | "count"
         );
         if indent_after {
             depth = depth
