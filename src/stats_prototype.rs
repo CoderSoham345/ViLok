@@ -224,3 +224,143 @@ pub fn percentile(values: &[Decimal], p: u32, limits: StatsLimits) -> Result<Dec
     let rank = num.div_ceil(100) as usize;
     Ok(s[rank.saturating_sub(1).min(s.len() - 1)])
 }
+
+/// Quartiles and interquartile range from [`quartiles`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quartiles {
+    pub first: Decimal,
+    pub median: Decimal,
+    pub third: Decimal,
+    pub interquartile_range: Decimal,
+}
+
+fn overflow(message: &str) -> StatsError {
+    StatsError::new(StatsErrorKind::ArithmeticOverflow, message)
+}
+
+/// Exact interpolated quantile of an already sorted, non-empty sample.
+///
+/// Rule (proposal for #386, not approved syntax): linear interpolation
+/// between closest ranks, the "type 7" convention. For percentile `p`
+/// (an integer in `0..=100`, matching [`percentile`]) and `n` sorted
+/// values, the zero-based rank is `h = (n - 1) * p / 100`. With
+/// `lo = floor(h)` and `r = (n - 1) * p mod 100`, the result is
+/// `x[lo] + (r / 100) * (x[lo + 1] - x[lo])`, or `x[n - 1]` when
+/// `p == 100`.
+///
+/// Precision: the percentile input is a whole percent. The result is
+/// exact, with no rounding at all: aligning the two neighbouring values
+/// to a common scale `s` makes the result an integer count of
+/// `10^-(s + 2)`, so it is returned as a normalized [`Decimal`] whose
+/// scale is at most `s + 2`. All intermediates are checked `i128`
+/// operations; overflow fails atomically as uncatchable. No binary
+/// floating point is used anywhere.
+///
+/// This differs from [`percentile`], which keeps the approved
+/// nearest-rank rule and always returns an element of the sample. At
+/// `p == 50` this quantile agrees with [`median`].
+fn quantile_sorted(s: &[Decimal], p: u32) -> Result<Decimal, StatsError> {
+    if p > 100 {
+        return Err(StatsError::new(
+            StatsErrorKind::InvalidPercentile,
+            format!("percentile {p} out of bounds: expected 0..=100"),
+        ));
+    }
+    let n = s.len();
+    if p == 0 || n == 1 {
+        return Ok(s[0]);
+    }
+    if p == 100 {
+        return Ok(s[n - 1]);
+    }
+    // h = (n - 1) * p / 100, kept as lo + r / 100 with 0 <= r < 100.
+    // n is bounded by StatsLimits::max_items before sorting, and p <= 99
+    // here, so this product cannot overflow usize on any target where
+    // the sample itself fits in memory; check anyway.
+    let rank_num = (n - 1)
+        .checked_mul(p as usize)
+        .ok_or_else(|| overflow("quantile rank overflow"))?;
+    let lo = rank_num / 100;
+    let r = (rank_num % 100) as i128;
+    if r == 0 {
+        return Ok(s[lo]);
+    }
+    let (a, b) = align(s[lo], s[lo + 1])?;
+    if a == b {
+        return Ok(s[lo]);
+    }
+    let scale = s[lo].scale.max(s[lo + 1].scale);
+    let diff = b
+        .checked_sub(a)
+        .ok_or_else(|| overflow("quantile difference overflow"))?;
+    // Result = a + (r / 100) * diff at scale s
+    //        = (100 * a + r * diff) at scale s + 2, exactly.
+    let base = a
+        .checked_mul(100)
+        .ok_or_else(|| overflow("quantile scaling overflow"))?;
+    let step = r
+        .checked_mul(diff)
+        .ok_or_else(|| overflow("quantile interpolation overflow"))?;
+    let unscaled = base
+        .checked_add(step)
+        .ok_or_else(|| overflow("quantile interpolation overflow"))?;
+    Ok(Decimal {
+        unscaled,
+        scale: scale + 2,
+    }
+    .normalize())
+}
+
+/// Bounded exact quantile; see `quantile_sorted` for the rule.
+///
+/// The sample is copied and sorted under `limits` (item and step
+/// budgets), so the caller's order is preserved and work-limit or
+/// overflow failures are uncatchable, matching the other statistics
+/// in this prototype.
+pub fn quantile(values: &[Decimal], p: u32, limits: StatsLimits) -> Result<Decimal, StatsError> {
+    if p > 100 {
+        return Err(StatsError::new(
+            StatsErrorKind::InvalidPercentile,
+            format!("percentile {p} out of bounds: expected 0..=100"),
+        ));
+    }
+    let s = sorted_copy(values, limits)?;
+    quantile_sorted(&s, p)
+}
+
+fn subtract_exact(a: Decimal, b: Decimal) -> Result<Decimal, StatsError> {
+    let (x, y) = align(a, b)?;
+    let scale = a.scale.max(b.scale);
+    let diff = x
+        .checked_sub(y)
+        .ok_or_else(|| overflow("subtraction overflow"))?;
+    Ok(Decimal {
+        unscaled: diff,
+        scale,
+    }
+    .normalize())
+}
+
+/// First quartile, median, third quartile and interquartile range
+/// (`third - first`) in one bounded pass: the sample is sorted once
+/// under `limits`, then each quartile uses the exact interpolated
+/// rule documented on `quantile_sorted`.
+pub fn quartiles(values: &[Decimal], limits: StatsLimits) -> Result<Quartiles, StatsError> {
+    let s = sorted_copy(values, limits)?;
+    let first = quantile_sorted(&s, 25)?;
+    let median = quantile_sorted(&s, 50)?;
+    let third = quantile_sorted(&s, 75)?;
+    let interquartile_range = subtract_exact(third, first)?;
+    Ok(Quartiles {
+        first,
+        median,
+        third,
+        interquartile_range,
+    })
+}
+
+/// Interquartile range only; equivalent to
+/// `quartiles(values, limits)?.interquartile_range`.
+pub fn interquartile_range(values: &[Decimal], limits: StatsLimits) -> Result<Decimal, StatsError> {
+    Ok(quartiles(values, limits)?.interquartile_range)
+}
