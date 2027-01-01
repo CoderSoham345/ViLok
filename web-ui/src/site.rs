@@ -1,6 +1,7 @@
 use crate::dom::window;
 use crate::dom::*;
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::*;
@@ -49,31 +50,76 @@ async fn search_index() -> Result<Vec<Entry>, JsValue> {
     INDEX.with(|s| *s.borrow_mut() = Some(entries.clone()));
     Ok(entries)
 }
-fn search() {
-    spawn_local(async {
-        let result = search_index().await;
-        let results = get("searchResults");
-        clear(&results);
-        let q = input("searchInput").value().trim().to_lowercase();
-        match result {
-            Ok(entries) => {
-                let entries = entries
-                    .iter()
-                    .filter(|item| {
-                        q.is_empty()
-                            || format!("{} {} {}", item.title, item.summary, item.keywords)
-                                .to_lowercase()
-                                .contains(&q)
-                    })
-                    .take(12)
-                    .collect::<Vec<_>>();
-                if entries.is_empty() {
-                    append(
-                        &results,
-                        &element("p", "search-item-meta", "No matching pages found."),
-                    );
-                }
-                for e in entries {
+fn render_search_status(
+    results: &Element,
+    title: &str,
+    detail: &str,
+    button_label: Option<&str>,
+    clear_query: bool,
+) {
+    let box_el = element("div", "search-item", "");
+    append(&box_el, &element("div", "search-item-title", title));
+    append(&box_el, &element("p", "search-item-meta", detail));
+    if let Some(label) = button_label {
+        let btn = element("button", "search-item-meta", label);
+        attr(&btn, "type", "button");
+        event(&btn, "click", move |_| {
+            if clear_query && let Some(el) = optional("searchInput") {
+                let inp: HtmlInputElement = el.unchecked_into();
+                inp.set_value("");
+                let _ = inp.focus();
+            }
+            search();
+        });
+        append(&box_el, &btn);
+    }
+    append(results, &box_el);
+}
+static SEARCH_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn render_search_view(results: &Element, view: SearchView, entries_owned: &[Entry], q: &str) {
+    match view {
+        SearchView::Idle => {
+            render_search_status(
+                results,
+                "Start searching documentation",
+                "Type a keyword to filter local docs pages. All search stays offline on this device.",
+                None,
+                false,
+            );
+        }
+        SearchView::Loading => {
+            render_search_status(
+                results,
+                "Searching...",
+                "Checking the local documentation index.",
+                None,
+                false,
+            );
+        }
+        SearchView::Empty => {
+            render_search_status(
+                results,
+                "No matching pages found",
+                &format!(
+                    "No local docs matched \"{q}\". Try a shorter keyword or clear the search."
+                ),
+                Some("Clear search"),
+                true,
+            );
+        }
+        SearchView::Error => {
+            render_search_status(
+                results,
+                "Search could not load",
+                "The local search index failed to load. Check your connection or retry.",
+                Some("Try again"),
+                false,
+            );
+        }
+        SearchView::Results(titles) => {
+            for title in titles.into_iter().take(12) {
+                if let Some(e) = entries_owned.iter().find(|item| item.title == title) {
                     let link = element("a", "search-item", "");
                     attr(&link, "href", &e.url);
                     append(&link, &element("div", "search-item-title", &e.title));
@@ -85,14 +131,47 @@ fn search() {
                             &format!("{} - {}", e.category, e.summary),
                         ),
                     );
-                    append(&results, &link);
+                    append(results, &link);
                 }
             }
-            Err(_) => append(
-                &results,
-                &element("p", "search-item-meta", "Search could not load. Try again."),
-            ),
         }
+    }
+}
+
+fn search() {
+    let seq = SEARCH_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let results = get("searchResults");
+    let q = input("searchInput").value().trim().to_lowercase();
+    clear(&results);
+    if q.is_empty() {
+        render_search_view(&results, SearchView::Idle, &[], &q);
+        return;
+    }
+    render_search_view(&results, SearchView::Loading, &[], &q);
+    spawn_local(async move {
+        let result = search_index().await;
+        let current_q = input("searchInput").value().trim().to_lowercase();
+        let latest_seq = SEARCH_SEQ.load(Ordering::SeqCst);
+        let (entries_owned, is_error) = match result {
+            Ok(list) => (list, false),
+            Err(_) => (Vec::new(), true),
+        };
+        let haystacks: Vec<String> = entries_owned
+            .iter()
+            .map(|item| format!("{} {}", item.summary, item.keywords))
+            .collect();
+        let refs: Vec<(&str, &str)> = entries_owned
+            .iter()
+            .zip(haystacks.iter())
+            .map(|(item, h)| (item.title.as_str(), h.as_str()))
+            .collect();
+        let Some(view) = apply_search_result(seq, latest_seq, &q, &current_q, &refs, is_error)
+        else {
+            return;
+        };
+        let results = get("searchResults");
+        clear(&results);
+        render_search_view(&results, view, &entries_owned, &q);
     });
 }
 fn open_search() {
@@ -302,5 +381,86 @@ pub fn start() {
         hint.set_text_content(Some(&format!(
             "Detected locally: {label}. You can choose any platform below."
         )));
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SearchView {
+    Idle,
+    Loading,
+    Results(Vec<String>),
+    Empty,
+    Error,
+}
+
+fn apply_search_result(
+    request_seq: u64,
+    latest_seq: u64,
+    request_query: &str,
+    current_query: &str,
+    entries: &[(&str, &str)],
+    is_error: bool,
+) -> Option<SearchView> {
+    if request_seq != latest_seq || request_query != current_query {
+        return None;
+    }
+    let q = request_query.trim().to_lowercase();
+    if q.is_empty() {
+        return Some(SearchView::Idle);
+    }
+    if is_error {
+        return Some(SearchView::Error);
+    }
+    let hits: Vec<String> = entries
+        .iter()
+        .filter(|(title, summary)| format!("{title} {summary}").to_lowercase().contains(&q))
+        .map(|(title, _)| (*title).to_string())
+        .collect();
+    if hits.is_empty() {
+        Some(SearchView::Empty)
+    } else {
+        Some(SearchView::Results(hits))
+    }
+}
+
+#[cfg(test)]
+mod search_state_tests {
+    use super::{SearchView, apply_search_result};
+
+    #[test]
+    fn handles_results_empty_clear_retry_and_stale_responses() {
+        let index = [("Loops", "repeat and while"), ("Lists", "add and remove")];
+
+        // Successful match
+        assert_eq!(
+            apply_search_result(1, 1, "loop", "loop", &index, false),
+            Some(SearchView::Results(vec!["Loops".to_string()]))
+        );
+
+        // Zero matches
+        assert_eq!(
+            apply_search_result(2, 2, "zzzz", "zzzz", &index, false),
+            Some(SearchView::Empty)
+        );
+
+        // Stale response after newer query is ignored
+        assert_eq!(
+            apply_search_result(1, 2, "loop", "list", &index, false),
+            None
+        );
+
+        // Stale response after clearing to idle is ignored
+        assert_eq!(apply_search_result(2, 3, "zzzz", "", &index, false), None);
+
+        // Error then retry succeeds
+        assert_eq!(
+            apply_search_result(4, 4, "list", "list", &index, true),
+            Some(SearchView::Error)
+        );
+        assert_eq!(
+            apply_search_result(5, 5, "list", "list", &index, false),
+            Some(SearchView::Results(vec!["Lists".to_string()]))
+        );
+        assert_eq!(SearchView::Loading, SearchView::Loading);
     }
 }
