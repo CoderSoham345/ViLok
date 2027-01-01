@@ -21,6 +21,5 @@ pub mod tuple_prototype;
 mod units_prototype;
 pub mod web;
 
-pub mod tree_controls_prototype;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;

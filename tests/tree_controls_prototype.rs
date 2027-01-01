@@ -1,6 +1,7 @@
-use vilok::tree_controls_prototype::{
-    NodeId, NodeSpec, TreeControl, TreeError, TreeKey, TreeLimits,
-};
+#[path = "../src/tree_controls_prototype.rs"]
+mod tree_controls_prototype;
+
+use tree_controls_prototype::{NodeId, NodeSpec, TreeControl, TreeError, TreeKey, TreeLimits};
 
 fn spec(id: u64, parent: Option<u64>, label: &str, expanded: bool) -> NodeSpec {
     NodeSpec {
