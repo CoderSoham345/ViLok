@@ -4,7 +4,7 @@
 mod reachability_diag_prototype;
 
 use reachability_diag_prototype::{
-    ByteSpan, CondKind, DEFAULT_MAX_NODES, DiagnosticKind, Stmt, analyze_block,
+    ByteSpan, CondKind, DEFAULT_MAX_NODES, DiagnosticKind, MAX_NESTING_DEPTH, Stmt, analyze_block,
 };
 
 fn span(start: usize, end: usize) -> ByteSpan {
@@ -112,4 +112,38 @@ fn respects_work_limit_and_reports_truncation() {
     let report = analyze_block(&block, 2);
     assert!(report.truncated);
     assert_eq!(report.nodes_visited, 2);
+}
+
+#[test]
+fn deep_nesting_truncates_at_hard_depth_cap_regardless_of_max_nodes() {
+    let mut nested = vec![
+        Stmt::Return { span: span(0, 5) },
+        Stmt::Normal { span: span(6, 10) },
+    ];
+    for i in 0..(MAX_NESTING_DEPTH + 10) {
+        nested = vec![Stmt::Loop {
+            span: span(i, i + 100),
+            body: nested,
+        }];
+    }
+
+    let report = analyze_block(&nested, usize::MAX);
+    assert!(report.truncated);
+    assert_eq!(report.nodes_visited, MAX_NESTING_DEPTH);
+    assert!(report.diagnostics.is_empty());
+}
+
+#[test]
+fn reversed_spans_are_rejected_and_counted() {
+    let block = vec![
+        Stmt::Return { span: span(0, 5) },
+        Stmt::Normal { span: span(20, 10) },
+        Stmt::Normal { span: span(21, 30) },
+    ];
+
+    let report = analyze_block(&block, DEFAULT_MAX_NODES);
+    assert!(!report.truncated);
+    assert_eq!(report.invalid_spans, 1);
+    assert_eq!(report.diagnostics.len(), 1);
+    assert_eq!(report.diagnostics[0].span, span(21, 30));
 }
