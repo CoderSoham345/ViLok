@@ -12,10 +12,14 @@ struct Names<'a> {
     task_names: HashSet<&'a str>,
     procedure_names: HashSet<&'a str>,
     tasks: HashMap<&'a str, TaskSignature<'a>>,
+    /// Every module the host chose, sorted by name.
+    modules: Vec<&'a str>,
 }
 
 #[derive(Clone)]
 struct TaskSignature<'a> {
+    /// The one name the runner uses: `total`, or `money.total` in a module.
+    full_name: &'a str,
     parameters: Vec<TaskParameter<'a>>,
     /// Unknown until the task body is checked. A procedure never has one.
     return_kind: Option<Kind>,
@@ -30,6 +34,16 @@ impl<'a> TaskSignature<'a> {
             // 'do' ignores this kind; a procedure gives nothing back.
             None if allow_procedure => Ok(Kind::Number),
             None => Err("Task return dependencies could not be resolved.".into()),
+        }
+    }
+
+    /// The full name for a checked call. When the step already writes it, keep
+    /// those exact words, because symbol analysis finds a call by its place.
+    fn call_name(&self, written: &'a str) -> &'a str {
+        if written == self.full_name {
+            written
+        } else {
+            self.full_name
         }
     }
 }
@@ -74,6 +88,41 @@ fn task_name_suggestion<'a>(names: &Names<'a>, word: &str) -> Option<&'a str> {
         }
     }
     suggestion.copied()
+}
+
+/// Explains a reference shaped like `module.task` that this scope cannot use.
+/// Anything else, and every build without modules, keeps its usual message.
+fn module_reference_problem(names: &Names<'_>, word: &str) -> Option<String> {
+    if !cfg!(feature = "candidate-modules") || names.task_names.contains(word) {
+        return None;
+    }
+    let (module, task) = word.split_once('.')?;
+    let long = module.len() > 64 || task.len() > 64;
+    if long
+        || !is_valid_name(module)
+        || !is_valid_name(task)
+        || library::enabled_groups().contains(&module)
+    {
+        return None;
+    }
+    if !names.modules.contains(&module) {
+        let mut near = names
+            .modules
+            .iter()
+            .filter(|known| one_edit_or_swap(module.as_bytes(), known.as_bytes()));
+        return Some(match (near.next(), near.next()) {
+            (Some(known), None) => {
+                format!("Unknown module '{module}'. Did you mean '{known}'?")
+            }
+            _ => format!("Unknown module '{module}'. No module with that name was chosen."),
+        });
+    }
+    Some(match task_name_suggestion(names, word) {
+        Some(known) => {
+            format!("Module '{module}' has no task '{task}'. Did you mean '{known}'?")
+        }
+        None => format!("Module '{module}' has no task '{task}'."),
+    })
 }
 
 /// The word in a step that names the task to run, if the step has a place for
@@ -366,17 +415,20 @@ fn term<'a>(word: &'a str, names: &Names) -> Result<(Term<'a>, Kind), String> {
     if word == "yes" || word == "no" {
         return Ok((Term::Literal(Value::Boolean(word == "yes")), Kind::Boolean));
     }
+    if let Some(why) = module_reference_problem(names, word) {
+        return Err(why);
+    }
+    if names.task_names.contains(word) {
+        return Err(format!(
+            "'{word}' is a task, not a value. Call it with 'using' after its name."
+        ));
+    }
     if is_whole_literal(word) || word.contains('.') {
         let number = Decimal::parse(word).map_err(|error| error.to_string())?;
         return Ok((Term::Literal(Value::Number(number)), Kind::Number));
     }
     if !is_valid_name(word) {
         return Err(name_error(word));
-    }
-    if names.task_names.contains(word) {
-        return Err(format!(
-            "'{word}' is a task, not a value. Call it with 'using' after its name."
-        ));
     }
     let kind = names.get(word).ok_or_else(|| {
         if word.len() <= DIAGNOSTIC_NAME_LIMIT {
@@ -2112,7 +2164,7 @@ fn task_call<'a>(
     }
     if parts.len() == 1 && signature.parameters.is_empty() {
         return Ok(Some(ParsedTaskCall {
-            name: task_name,
+            name: signature.call_name(task_name),
             arguments: Vec::new(),
             return_kind: signature.call_kind(allow_procedure)?,
         }));
@@ -2184,7 +2236,7 @@ fn task_call<'a>(
         arguments.push(argument);
     }
     Ok(Some(ParsedTaskCall {
-        name: task_name,
+        name: signature.call_name(task_name),
         arguments,
         return_kind: signature.call_kind(allow_procedure)?,
     }))
@@ -4062,6 +4114,11 @@ impl<'a> Parser<'a> {
         names: &mut Names<'a>,
         _depth: usize,
     ) -> Result<Action<'a>, String> {
+        if let Some(why) =
+            task_position(tokens).and_then(|task| module_reference_problem(names, task))
+        {
+            return Err(why);
+        }
         let action = match tokens {
             ["do", name] => {
                 if !names.procedure_names.contains(name) {
@@ -4076,7 +4133,7 @@ impl<'a> Parser<'a> {
                     return Err(format!("Task procedure '{name}' has no checked signature."));
                 };
                 self.reject_active_list_arguments(&call.arguments)?;
-                Action::ProcedureCall(name, call.arguments)
+                Action::ProcedureCall(call.name, call.arguments)
             }
             ["do", name, "using", ..] => {
                 if !names.procedure_names.contains(name) {
@@ -4091,7 +4148,7 @@ impl<'a> Parser<'a> {
                     return Err(format!("Task procedure '{name}' has no checked signature."));
                 };
                 self.reject_active_list_arguments(&call.arguments)?;
-                Action::ProcedureCall(name, call.arguments)
+                Action::ProcedureCall(call.name, call.arguments)
             }
             ["keep", name, "to", parts @ ..] => {
                 if parts.is_empty() {
@@ -4461,8 +4518,9 @@ impl<'a> Parser<'a> {
                         return Err("Only scalar lists can be mapped yet.".into());
                     }
                 };
+                let full_name = task.call_name(task_name);
                 define(names, name, Kind::List(element_kind))?;
-                Action::ListMap(name, list_name, task_name)
+                Action::ListMap(name, list_name, full_name)
             }
             ["set", name, "to", "filter", list_name, "using", task_name] => {
                 self.reject_constant(names, name)?;
@@ -4517,8 +4575,9 @@ impl<'a> Parser<'a> {
                         return Err("Only scalar lists can be filtered yet.".into());
                     }
                 };
+                let full_name = task.call_name(task_name);
                 define(names, name, Kind::List(element_kind))?;
-                Action::ListFilter(name, list_name, task_name)
+                Action::ListFilter(name, list_name, full_name)
             }
             ["set", name, "to", parts @ ..]
                 if parts
@@ -4971,6 +5030,10 @@ const MAX_TASK_PARAMETERS: usize = 32;
 #[derive(Clone)]
 struct RawTask<'a> {
     line: usize,
+    /// Index of the module this task came from; entry and task files have none.
+    module: Option<usize>,
+    /// Unique across the project; the header name until modules are linked.
+    full_name: &'a str,
     header: Vec<&'a str>,
     body: Vec<(usize, Vec<&'a str>)>,
 }
@@ -5021,6 +5084,8 @@ fn split_tasks<'a>(lines: Vec<SourceLine<'a>>) -> Result<TaskSections<'a>, Sourc
         }
         tasks.push(RawTask {
             line,
+            module: None,
+            full_name: header.get(1).copied().unwrap_or_default(),
             header,
             body: lines[body_start..index].to_vec(),
         });
@@ -5160,14 +5225,8 @@ fn task_definition<'a>(
     raw: RawTask<'a>,
     name: &'a str,
     parameters: Vec<TaskParameter<'a>>,
-    task_names: &HashSet<&'a str>,
-    procedure_names: &HashSet<&'a str>,
-    signatures: &HashMap<&'a str, TaskSignature<'a>>,
+    mut names: Names<'a>,
 ) -> Result<TaskDefinition<'a>, (usize, String)> {
-    let mut names = Names::new();
-    names.task_names.clone_from(task_names);
-    names.procedure_names.clone_from(procedure_names);
-    names.tasks.clone_from(signatures);
     for parameter in &parameters {
         names.insert(parameter.name, parameter.kind);
     }
@@ -5250,9 +5309,28 @@ fn source_sections<'a>(
     split_tasks(lines)
 }
 
+/// Tasks one file may call, by the name it writes: its own tasks by short name,
+/// and every module's tasks, its own included, as `module.task`. The entry
+/// program and its task files share one scope, and no module can see into it.
+fn visible_tasks<'a, 'r>(
+    raw_tasks: &'r [RawTask<'a>],
+    module: Option<usize>,
+) -> HashMap<&'a str, &'r RawTask<'a>> {
+    let own = raw_tasks
+        .iter()
+        .filter(|raw| raw.module == module)
+        .map(|raw| (raw.header[1], raw));
+    let modules = raw_tasks
+        .iter()
+        .filter(|raw| raw.module.is_some())
+        .map(|raw| (raw.full_name, raw));
+    own.chain(modules).collect()
+}
+
 pub(super) fn check_project<'a>(
     source: &'a str,
     task_sources: &[&'a str],
+    linked: Option<&'a ModuleProject<'a>>,
 ) -> Result<Program<'a>, String> {
     let error = |line: usize, why: String| format!("Line {line}: {why} No steps ran.");
     let TaskSections {
@@ -5260,16 +5338,28 @@ pub(super) fn check_project<'a>(
         tasks: mut raw_tasks,
     } = source_sections(source, 0).map_err(|(line, why)| error(line, why))?;
     let mut preceding_lines = source.trim_start_matches('\u{feff}').lines().count();
-    for &task_source in task_sources {
+    let modules = linked.map_or(&[][..], ModuleProject::modules);
+    let helpers = task_sources.iter().map(|&source| (None, source)).chain(
+        modules
+            .iter()
+            .enumerate()
+            .map(|(index, module)| (Some(index), module.source)),
+    );
+    for (module, task_source) in helpers {
         // Parse each file's boundaries independently. An unfinished task in
         // one file must never be completed by tokens from a different file.
-        let sections = source_sections(task_source, preceding_lines)
+        let mut sections = source_sections(task_source, preceding_lines)
             .map_err(|(line, why)| error(line, why))?;
         if let Some((line, _)) = sections.main.first() {
+            let place = match module {
+                Some(index) => format!("Module '{}'", modules[index].name),
+                None => "A task file".into(),
+            };
             return Err(error(
                 *line,
-                "A task file may contain only tasks and notes. Put main steps in the entry program."
-                    .into(),
+                format!(
+                    "{place} may contain only tasks and notes. Put main steps in the entry program."
+                ),
             ));
         }
         if sections.tasks.len() > MAX_TASKS - raw_tasks.len() {
@@ -5279,8 +5369,18 @@ pub(super) fn check_project<'a>(
                 format!("A program can define at most {MAX_TASKS} tasks."),
             ));
         }
+        for task in &mut sections.tasks {
+            task.module = module;
+        }
         raw_tasks.extend(sections.tasks);
         preceding_lines += task_source.trim_start_matches('\u{feff}').lines().count();
+    }
+    if let Some(project) = linked {
+        let full_names =
+            project.full_names(raw_tasks.iter().map(|raw| (raw.module, raw.full_name)));
+        for (raw, full_name) in raw_tasks.iter_mut().zip(full_names) {
+            raw.full_name = full_name;
+        }
     }
     let mut task_names = HashSet::new();
     for task in &raw_tasks {
@@ -5290,10 +5390,14 @@ pub(super) fn check_project<'a>(
                 "Write a task like 'task double using value as number'.".into(),
             ));
         };
-        if !task_names.insert(task_name) {
+        if !task_names.insert(task.full_name) {
+            let place = match task.module {
+                Some(index) => format!(" in module '{}'", modules[index].name),
+                None => String::new(),
+            };
             return Err(error(
                 task.line,
-                format!("Task '{task_name}' is defined more than once."),
+                format!("Task '{task_name}' is defined more than once{place}."),
             ));
         }
     }
@@ -5304,21 +5408,20 @@ pub(super) fn check_project<'a>(
                 .iter()
                 .any(|(_, tokens)| tokens.starts_with(&["give", "back"]))
         })
-        .map(|raw| raw.header[1])
+        .map(|raw| raw.full_name)
         .collect();
     let mut call_graph: HashMap<&'a str, Vec<&'a str>> = HashMap::new();
     for task in &raw_tasks {
-        let task_name = task.header[1];
+        let visible = visible_tasks(&raw_tasks, task.module);
         let mut calls = Vec::new();
         for (_, line) in &task.body {
-            if let Some(called) = task_position(line)
-                && task_names.contains(called)
-                && !calls.contains(&called)
+            if let Some(called) = task_position(line).and_then(|name| visible.get(name))
+                && !calls.contains(&called.full_name)
             {
-                calls.push(called);
+                calls.push(called.full_name);
             }
         }
-        call_graph.insert(task_name, calls);
+        call_graph.insert(task.full_name, calls);
     }
 
     fn visit_task<'a>(
@@ -5353,10 +5456,14 @@ pub(super) fn check_project<'a>(
     // Walk tasks in source order, not hash order, so the reported cycle is the
     // same on every run and platform.
     for task in &raw_tasks {
-        let task_name = task.header[1];
-        if let Some(cycle) = visit_task(task_name, &call_graph, &mut visiting, &mut visited) {
+        if let Some(cycle) = visit_task(task.full_name, &call_graph, &mut visiting, &mut visited) {
+            // Without modules this has always pointed at line 1.
+            let line = raw_tasks
+                .iter()
+                .find(|raw| raw.module.is_some() && raw.full_name == cycle[0])
+                .map_or(1, |raw| raw.line);
             return Err(error(
-                1,
+                line,
                 format!(
                     "Recursive task calls are not supported: {}.",
                     cycle
@@ -5372,17 +5479,31 @@ pub(super) fn check_project<'a>(
     let mut signatures = HashMap::new();
     let mut parsed_headers = Vec::new();
     for raw in &raw_tasks {
-        let (name, parameters) =
-            task_header(raw, &task_names).map_err(|(line, why)| error(line, why))?;
+        let visible = visible_tasks(&raw_tasks, raw.module).into_keys().collect();
+        let (_, parameters) = task_header(raw, &visible).map_err(|(line, why)| error(line, why))?;
         signatures.insert(
-            name,
+            raw.full_name,
             TaskSignature {
+                full_name: raw.full_name,
                 parameters: parameters.clone(),
                 return_kind: None,
             },
         );
-        parsed_headers.push((name, parameters));
+        parsed_headers.push((raw.full_name, parameters));
     }
+    // Each file is checked with only the names its own scope can see.
+    let scope = |module: Option<usize>, signatures: &HashMap<&'a str, TaskSignature<'a>>| {
+        let mut names = Names::new();
+        for (name, raw) in visible_tasks(&raw_tasks, module) {
+            names.task_names.insert(name);
+            if procedure_names.contains(raw.full_name) {
+                names.procedure_names.insert(name);
+            }
+            names.tasks.insert(name, signatures[raw.full_name].clone());
+        }
+        names.modules = modules.iter().map(|module| module.name).collect();
+        names
+    };
 
     // Return kinds are established from task bodies by task_definition. Rebuild
     // signatures once those definitions are available.
@@ -5392,7 +5513,7 @@ pub(super) fn check_project<'a>(
     while known.len() < task_names.len() {
         let mut advanced = false;
         for raw in &raw_tasks {
-            let name = raw.header[1];
+            let name = raw.full_name;
             if !known.contains(name) && call_graph[name].iter().all(|called| known.contains(called))
             {
                 known.insert(name);
@@ -5408,7 +5529,7 @@ pub(super) fn check_project<'a>(
         }
     }
     for raw in task_order {
-        let name = raw.header.get(1).copied().expect("task name checked above");
+        let name = raw.full_name;
         if procedure_names.contains(name) {
             continue;
         }
@@ -5417,18 +5538,13 @@ pub(super) fn check_project<'a>(
             .find(|(candidate, _)| *candidate == name)
             .map(|(_, parameters)| parameters.clone())
             .expect("task header exists");
-        let task = task_definition(
-            raw,
-            name,
-            parameters,
-            &task_names,
-            &procedure_names,
-            &signatures,
-        )
-        .map_err(|(line, why)| error(line, why))?;
+        let names = scope(raw.module, &signatures);
+        let task = task_definition(raw, name, parameters, names)
+            .map_err(|(line, why)| error(line, why))?;
         signatures.insert(
             name,
             TaskSignature {
+                full_name: name,
                 parameters: task.parameters.clone(),
                 return_kind: Some(task.return_kind),
             },
@@ -5437,14 +5553,10 @@ pub(super) fn check_project<'a>(
     }
     let mut procedures = Vec::new();
     for raw in &raw_tasks {
-        let name = raw.header[1];
+        let name = raw.full_name;
         if procedure_names.contains(name) {
-            let (_, parameters) =
-                task_header(raw, &task_names).map_err(|(line, why)| error(line, why))?;
-            let mut names = Names::new();
-            names.task_names.clone_from(&task_names);
-            names.procedure_names.clone_from(&procedure_names);
-            names.tasks.clone_from(&signatures);
+            let mut names = scope(raw.module, &signatures);
+            let parameters = signatures[name].parameters.clone();
             for parameter in &parameters {
                 names.insert(parameter.name, parameter.kind);
             }
@@ -5466,10 +5578,7 @@ pub(super) fn check_project<'a>(
             });
         }
     }
-    let mut names = Names::new();
-    names.task_names = task_names;
-    names.procedure_names = procedure_names;
-    names.tasks = signatures;
+    let mut names = scope(None, &signatures);
     let mut parser = Parser {
         lines: main_lines.into_iter().peekable(),
         line: 1,

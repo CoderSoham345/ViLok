@@ -1,0 +1,9 @@
+note This module calls the other two by their full names.
+task amount_due using prices as list of number, weight as number
+    set goods_cost to goods.total using prices
+    set shipping_cost to shipping.total using weight
+    give back goods_cost + shipping_cost
+end task
+task print_line using label as text, amount as number
+    show label with amount
+end task

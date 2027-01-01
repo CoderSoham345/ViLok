@@ -46,3 +46,7 @@ candidate-uri-utils = ["candidate-library"]
 # Candidate bounded in-memory XML-like structured markup parser.
 # Default-off until approved by the maintainer.
 candidate-markup-data = ["candidate-library"]
+
+# Unapproved prototype: host-named modules and qualified task references such as
+# `money.total`. Off by default until Sajid decides on it.
+candidate-modules = []

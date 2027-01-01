@@ -60,5 +60,8 @@ return rules, and bounded execution as in a single-file program.
   access, package installation, dynamic imports, global modules,
   namespacing/member access or add-ons are implied.
 
+An opt-in, unapproved prototype gives each file its own names; see
+[named modules](named-modules.md).
+
 Actual source-level imports, import visibility, package dependency resolution
 and web project editing remain separate design decisions.

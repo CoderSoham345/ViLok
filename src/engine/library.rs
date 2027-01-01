@@ -43,12 +43,43 @@ const CATALOG_1_2: [&str; 13] = [
 /// when the host opts in with `candidate-library-extended`.
 const EXTENDED: bool = cfg!(feature = "candidate-library-extended");
 
+/// The first word of every catalog name compiled into this build. `signature`
+/// answers only for these, so a new group does nothing until it is listed here.
+const GROUPS: &[&str] = &[
+    "csv",
+    "json",
+    "math",
+    "stats",
+    "text",
+    "units",
+    #[cfg(feature = "candidate-pattern-matching")]
+    "pattern",
+    #[cfg(feature = "candidate-uri-utils")]
+    "uri",
+    #[cfg(feature = "candidate-markup-data")]
+    "markup",
+];
+
+/// The library groups this build can call. A host module cannot reuse one.
+/// A build that opted out of the pure library has none.
+pub(super) fn enabled_groups() -> &'static [&'static str] {
+    if cfg!(feature = "candidate-library") {
+        GROUPS
+    } else {
+        &[]
+    }
+}
+
 fn available(name: &str) -> bool {
     EXTENDED || APPROVED_EXTRA.contains(&name) || CATALOG_1_2.contains(&name)
 }
 
 pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
-    match name.split_once('.')?.0 {
+    let group = name.split_once('.')?.0;
+    if !GROUPS.contains(&group) {
+        return None;
+    }
+    match group {
         "text" => library_text::signature(name).or_else(|| {
             available(name)
                 .then(|| library_text_extra::signature(name))
@@ -143,6 +174,34 @@ mod tests {
             assert!(signature(name).is_some(), "{name}");
             assert!(!APPROVED_EXTRA.contains(&name), "{name} is listed twice");
         }
+    }
+
+    #[test]
+    fn enabled_groups_match_the_groups_a_program_can_call() {
+        let library = cfg!(feature = "candidate-library");
+        for (name, compiled) in [
+            ("csv.parse", true),
+            ("json.parse_text", true),
+            ("math.truncate", true),
+            ("stats.product", true),
+            ("text.length", true),
+            ("units.convert", true),
+            (
+                "pattern.matches",
+                cfg!(feature = "candidate-pattern-matching"),
+            ),
+            ("uri.scheme", cfg!(feature = "candidate-uri-utils")),
+            ("markup.root_name", cfg!(feature = "candidate-markup-data")),
+        ] {
+            let group = name.split_once('.').unwrap().0;
+            assert_eq!(signature(name).is_some(), compiled, "{name}");
+            assert_eq!(
+                enabled_groups().contains(&group),
+                compiled && library,
+                "{name}"
+            );
+        }
+        assert!(signature("money.total").is_none());
     }
 
     #[test]
