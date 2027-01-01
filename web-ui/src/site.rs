@@ -77,6 +77,67 @@ fn render_search_status(
 }
 static SEARCH_SEQ: AtomicU64 = AtomicU64::new(0);
 
+fn render_search_view(results: &Element, view: SearchView, entries_owned: &[Entry], q: &str) {
+    match view {
+        SearchView::Idle => {
+            render_search_status(
+                results,
+                "Start searching documentation",
+                "Type a keyword to filter local docs pages. All search stays offline on this device.",
+                None,
+                false,
+            );
+        }
+        SearchView::Loading => {
+            render_search_status(
+                results,
+                "Searching...",
+                "Checking the local documentation index.",
+                None,
+                false,
+            );
+        }
+        SearchView::Empty => {
+            render_search_status(
+                results,
+                "No matching pages found",
+                &format!(
+                    "No local docs matched \"{q}\". Try a shorter keyword or clear the search."
+                ),
+                Some("Clear search"),
+                true,
+            );
+        }
+        SearchView::Error => {
+            render_search_status(
+                results,
+                "Search could not load",
+                "The local search index failed to load. Check your connection or retry.",
+                Some("Try again"),
+                false,
+            );
+        }
+        SearchView::Results(titles) => {
+            for title in titles.into_iter().take(12) {
+                if let Some(e) = entries_owned.iter().find(|item| item.title == title) {
+                    let link = element("a", "search-item", "");
+                    attr(&link, "href", &e.url);
+                    append(&link, &element("div", "search-item-title", &e.title));
+                    append(
+                        &link,
+                        &element(
+                            "div",
+                            "search-item-meta",
+                            &format!("{} - {}", e.category, e.summary),
+                        ),
+                    );
+                    append(results, &link);
+                }
+            }
+        }
+    }
+}
+
 fn search() {
     let seq = SEARCH_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let results = get("searchResults");
