@@ -131,13 +131,13 @@ pub fn build_task_perf_report(
                 path_key.push(task_name.clone());
                 if task_stats.contains_key(task_name) || task_stats.len() < limits.max_tasks {
                     let entry = task_stats.entry(task_name.clone()).or_insert((0, 0, 0));
-                    entry.0 = entry.0.saturating_add(1);
+                    add_checked(&mut entry.0, 1, &mut truncated);
                 } else {
                     truncated = true;
                 }
                 if path_stats.contains_key(&path_key) || path_stats.len() < limits.max_paths {
                     let entry = path_stats.entry(path_key.clone()).or_insert((0, 0));
-                    entry.0 = entry.0.saturating_add(1);
+                    add_checked(&mut entry.0, 1, &mut truncated);
                 } else {
                     truncated = true;
                 }
@@ -151,19 +151,19 @@ pub fn build_task_perf_report(
             }
             TaskTraceEvent::Step { count } => {
                 events_processed += 1;
-                total_steps = total_steps.saturating_add(*count);
+                add_checked(&mut total_steps, *count, &mut truncated);
                 if let Some(top) = stack.last_mut() {
-                    top.exclusive_steps = top.exclusive_steps.saturating_add(*count);
+                    add_checked(&mut top.exclusive_steps, *count, &mut truncated);
                 }
                 for frame in &mut stack {
-                    frame.inclusive_steps = frame.inclusive_steps.saturating_add(*count);
+                    add_checked(&mut frame.inclusive_steps, *count, &mut truncated);
                 }
             }
             TaskTraceEvent::Exit { task_name } => {
                 events_processed += 1;
                 if stack.last().is_some_and(|f| f.task_name == *task_name) {
                     if let Some(frame) = stack.pop() {
-                        record_frame(&frame, &mut task_stats, &mut path_stats);
+                        record_frame(&frame, &mut task_stats, &mut path_stats, &mut truncated);
                     }
                 } else {
                     // Unmatched exit in a malformed/truncated trace is ignored conservatively.
@@ -172,7 +172,7 @@ pub fn build_task_perf_report(
             }
             TaskTraceEvent::Error => {
                 events_processed += 1;
-                error_events = error_events.saturating_add(1);
+                add_checked(&mut error_events, 1, &mut truncated);
             }
         }
     }
@@ -180,7 +180,7 @@ pub fn build_task_perf_report(
     let unclosed_frames = stack.len();
     // Flush any remaining open frames so incomplete/truncated traces still report observed steps.
     while let Some(frame) = stack.pop() {
-        record_frame(&frame, &mut task_stats, &mut path_stats);
+        record_frame(&frame, &mut task_stats, &mut path_stats, &mut truncated);
     }
 
     let mut tasks: Vec<TaskPerfSummary> = task_stats
@@ -231,16 +231,29 @@ pub fn build_task_perf_report(
     }
 }
 
+/// Saturate a counter explicitly and mark the report truncated so clipped counts
+/// are never presented as exact.
+fn add_checked(counter: &mut u64, delta: u64, truncated: &mut bool) {
+    match counter.checked_add(delta) {
+        Some(next) => *counter = next,
+        None => {
+            *counter = u64::MAX;
+            *truncated = true;
+        }
+    }
+}
+
 fn record_frame(
     frame: &ActiveFrame,
     task_stats: &mut BTreeMap<String, (u64, u64, u64)>,
     path_stats: &mut BTreeMap<Vec<String>, (u64, u64)>,
+    truncated: &mut bool,
 ) {
     if let Some(entry) = task_stats.get_mut(&frame.task_name) {
-        entry.1 = entry.1.saturating_add(frame.inclusive_steps);
-        entry.2 = entry.2.saturating_add(frame.exclusive_steps);
+        add_checked(&mut entry.1, frame.inclusive_steps, truncated);
+        add_checked(&mut entry.2, frame.exclusive_steps, truncated);
     }
     if let Some(entry) = path_stats.get_mut(&frame.path_key) {
-        entry.1 = entry.1.saturating_add(frame.inclusive_steps);
+        add_checked(&mut entry.1, frame.inclusive_steps, truncated);
     }
 }

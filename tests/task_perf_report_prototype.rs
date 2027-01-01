@@ -261,3 +261,38 @@ fn delimiter_containing_names_do_not_collide_in_call_paths() {
             .any(|p| p.path_segments == ["a", "b>c"] && p.inclusive_steps == 5)
     );
 }
+
+#[test]
+fn step_counter_overflow_flags_report_truncated() {
+    // Exact boundary: u64::MAX + 0 stays exact and non-truncated.
+    let exact = vec![
+        TaskTraceEvent::Enter {
+            task_name: "edge".to_string(),
+        },
+        TaskTraceEvent::Step { count: u64::MAX },
+        TaskTraceEvent::Step { count: 0 },
+        TaskTraceEvent::Exit {
+            task_name: "edge".to_string(),
+        },
+    ];
+    let exact_report = build_task_perf_report(&exact, false, ReportLimits::default());
+    assert!(!exact_report.truncated);
+    assert_eq!(exact_report.total_steps, u64::MAX);
+
+    // Overflow: u64::MAX + 1 saturates explicitly AND marks report truncated.
+    let overflow = vec![
+        TaskTraceEvent::Enter {
+            task_name: "edge".to_string(),
+        },
+        TaskTraceEvent::Step { count: u64::MAX },
+        TaskTraceEvent::Step { count: 1 },
+        TaskTraceEvent::Exit {
+            task_name: "edge".to_string(),
+        },
+    ];
+    let overflow_report = build_task_perf_report(&overflow, false, ReportLimits::default());
+    assert!(overflow_report.truncated);
+    assert_eq!(overflow_report.total_steps, u64::MAX);
+    assert_eq!(overflow_report.tasks[0].inclusive_steps, u64::MAX);
+    assert_eq!(overflow_report.tasks[0].exclusive_steps, u64::MAX);
+}
