@@ -168,11 +168,26 @@ pub fn validate_csv(
                 work_used: *scanner.work,
             };
         }
-        ScanResult::Error(kind, msg, col) => {
-            if kind == ValidationErrorKind::WorkBudgetExceeded {
+        ScanResult::Error {
+            kind,
+            message,
+            column,
+            stop,
+        } => {
+            if matches!(
+                stop,
+                ScanStop::WorkBudgetExceeded | ScanStop::UncertainRecordBoundary
+            ) {
                 truncated = true;
             }
-            push_diag(&mut diagnostics, &mut truncated, Some(1), col, kind, msg);
+            push_diag(
+                &mut diagnostics,
+                &mut truncated,
+                Some(1),
+                column,
+                kind,
+                message,
+            );
             return CsvValidationReport {
                 valid_table: None,
                 diagnostics,
@@ -248,7 +263,12 @@ pub fn validate_csv(
         let next = scanner.next_row();
         match next {
             ScanResult::Eof => break,
-            ScanResult::Error(kind, msg, col) => {
+            ScanResult::Error {
+                kind,
+                message,
+                column,
+                stop,
+            } => {
                 rows_scanned += 1;
                 data_row_count += 1;
                 if data_row_count > limits.csv.max_rows {
@@ -267,23 +287,19 @@ pub fn validate_csv(
                     break;
                 }
                 let fatal = matches!(
-                    kind,
-                    ValidationErrorKind::WorkBudgetExceeded
-                        | ValidationErrorKind::UnterminatedQuote
-                ) || msg.contains("quoted field exceeds max length");
-                let pushed = push_diag(
+                    stop,
+                    ScanStop::WorkBudgetExceeded | ScanStop::UncertainRecordBoundary
+                );
+                push_diag(
                     &mut diagnostics,
                     &mut truncated,
                     Some(rows_scanned),
-                    col,
+                    column,
                     kind,
-                    msg,
+                    message,
                 );
                 if fatal {
                     truncated = true;
-                    break;
-                }
-                if !pushed {
                     break;
                 }
             }
@@ -414,10 +430,35 @@ pub fn validate_csv(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScanStop {
+    WorkBudgetExceeded,
+    UncertainRecordBoundary,
+}
+
 enum ScanResult {
     Row(Vec<String>),
     Eof,
-    Error(ValidationErrorKind, String, Option<usize>),
+    Error {
+        kind: ValidationErrorKind,
+        message: String,
+        column: Option<usize>,
+        stop: ScanStop,
+    },
+}
+
+fn scan_err(
+    kind: ValidationErrorKind,
+    message: String,
+    column: Option<usize>,
+    stop: ScanStop,
+) -> ScanResult {
+    ScanResult::Error {
+        kind,
+        message,
+        column,
+        stop,
+    }
 }
 
 struct RowScanner<'a, 'w> {
@@ -437,6 +478,15 @@ impl<'a, 'w> RowScanner<'a, 'w> {
         }
     }
 
+    fn work_exceeded(&self, col_num: usize) -> ScanResult {
+        scan_err(
+            ValidationErrorKind::WorkBudgetExceeded,
+            format!("csv work budget exceeded ({})", self.limits.max_work),
+            Some(col_num),
+            ScanStop::WorkBudgetExceeded,
+        )
+    }
+
     fn next_row(&mut self) -> ScanResult {
         if self.pos >= self.input.len() {
             return ScanResult::Eof;
@@ -449,20 +499,12 @@ impl<'a, 'w> RowScanner<'a, 'w> {
             if self.pos < bytes.len() && bytes[self.pos] == b'"' {
                 self.pos += 1;
                 if !spend_work(self.work, self.limits.max_work, 1) {
-                    return ScanResult::Error(
-                        ValidationErrorKind::WorkBudgetExceeded,
-                        format!("csv work budget exceeded ({})", self.limits.max_work),
-                        Some(col_num),
-                    );
+                    return self.work_exceeded(col_num);
                 }
                 let mut closed = false;
                 while self.pos < bytes.len() {
                     if !spend_work(self.work, self.limits.max_work, 1) {
-                        return ScanResult::Error(
-                            ValidationErrorKind::WorkBudgetExceeded,
-                            format!("csv work budget exceeded ({})", self.limits.max_work),
-                            Some(col_num),
-                        );
+                        return self.work_exceeded(col_num);
                     }
                     if bytes[self.pos] == b'"' {
                         if self.pos + 1 < bytes.len() && bytes[self.pos + 1] == b'"' {
@@ -479,22 +521,24 @@ impl<'a, 'w> RowScanner<'a, 'w> {
                         self.pos += ch.len_utf8();
                     }
                     if field.len() > self.limits.max_cell_len {
-                        // Do not guess line boundaries inside a quoted field that may hold newlines.
-                        return ScanResult::Error(
+                        // Stop safely: record boundary is uncertain if a quoted field spans lines.
+                        return scan_err(
                             ValidationErrorKind::CellTooLong,
                             format!(
                                 "col {}: quoted field exceeds max length ({})",
                                 col_num, self.limits.max_cell_len
                             ),
                             Some(col_num),
+                            ScanStop::UncertainRecordBoundary,
                         );
                     }
                 }
                 if !closed {
-                    return ScanResult::Error(
+                    return scan_err(
                         ValidationErrorKind::UnterminatedQuote,
                         format!("col {}: unterminated quoted field", col_num),
                         Some(col_num),
+                        ScanStop::UncertainRecordBoundary,
                     );
                 }
                 if self.pos < bytes.len()
@@ -502,17 +546,11 @@ impl<'a, 'w> RowScanner<'a, 'w> {
                     && bytes[self.pos] != b'\n'
                     && bytes[self.pos] != b'\r'
                 {
-                    if !self.consume_to_eol() {
-                        return ScanResult::Error(
-                            ValidationErrorKind::WorkBudgetExceeded,
-                            format!("csv work budget exceeded ({})", self.limits.max_work),
-                            Some(col_num),
-                        );
-                    }
-                    return ScanResult::Error(
+                    return scan_err(
                         ValidationErrorKind::UnexpectedQuote,
                         format!("col {}: unexpected character after closing quote", col_num),
                         Some(col_num),
+                        ScanStop::UncertainRecordBoundary,
                     );
                 }
             } else {
@@ -522,64 +560,45 @@ impl<'a, 'w> RowScanner<'a, 'w> {
                         break;
                     }
                     if b == b'"' {
-                        if !self.consume_to_eol() {
-                            return ScanResult::Error(
-                                ValidationErrorKind::WorkBudgetExceeded,
-                                format!("csv work budget exceeded ({})", self.limits.max_work),
-                                Some(col_num),
-                            );
-                        }
-                        return ScanResult::Error(
+                        // Stop safely instead of scanning to a physical newline that could sit
+                        // inside a later quoted multiline field in the same record.
+                        return scan_err(
                             ValidationErrorKind::UnexpectedQuote,
                             format!("col {}: unexpected quote inside unquoted field", col_num),
                             Some(col_num),
+                            ScanStop::UncertainRecordBoundary,
                         );
                     }
                     if !spend_work(self.work, self.limits.max_work, 1) {
-                        return ScanResult::Error(
-                            ValidationErrorKind::WorkBudgetExceeded,
-                            format!("csv work budget exceeded ({})", self.limits.max_work),
-                            Some(col_num),
-                        );
+                        return self.work_exceeded(col_num);
                     }
                     let ch = self.input[self.pos..].chars().next().unwrap_or('\0');
                     field.push(ch);
                     self.pos += ch.len_utf8();
                     if field.len() > self.limits.max_cell_len {
-                        if !self.consume_to_eol() {
-                            return ScanResult::Error(
-                                ValidationErrorKind::WorkBudgetExceeded,
-                                format!("csv work budget exceeded ({})", self.limits.max_work),
-                                Some(col_num),
-                            );
-                        }
-                        return ScanResult::Error(
+                        // Stop safely: a later field in this record may hold a quoted newline.
+                        return scan_err(
                             ValidationErrorKind::CellTooLong,
                             format!(
                                 "col {}: csv cell exceeds max length ({})",
                                 col_num, self.limits.max_cell_len
                             ),
                             Some(col_num),
+                            ScanStop::UncertainRecordBoundary,
                         );
                     }
                 }
             }
 
             if row.len() >= self.limits.max_columns {
-                if !self.consume_to_eol() {
-                    return ScanResult::Error(
-                        ValidationErrorKind::WorkBudgetExceeded,
-                        format!("csv work budget exceeded ({})", self.limits.max_work),
-                        Some(col_num),
-                    );
-                }
-                return ScanResult::Error(
+                return scan_err(
                     ValidationErrorKind::ColumnCountMismatch,
                     format!(
                         "row exceeds max columns limit ({})",
                         self.limits.max_columns
                     ),
                     Some(col_num),
+                    ScanStop::UncertainRecordBoundary,
                 );
             }
             row.push(field);
@@ -589,31 +608,19 @@ impl<'a, 'w> RowScanner<'a, 'w> {
             }
             if bytes[self.pos] == b',' {
                 if !spend_work(self.work, self.limits.max_work, 1) {
-                    return ScanResult::Error(
-                        ValidationErrorKind::WorkBudgetExceeded,
-                        format!("csv work budget exceeded ({})", self.limits.max_work),
-                        Some(col_num),
-                    );
+                    return self.work_exceeded(col_num);
                 }
                 self.pos += 1;
                 continue;
             }
             if bytes[self.pos] == b'\r' {
                 if !spend_work(self.work, self.limits.max_work, 1) {
-                    return ScanResult::Error(
-                        ValidationErrorKind::WorkBudgetExceeded,
-                        format!("csv work budget exceeded ({})", self.limits.max_work),
-                        Some(col_num),
-                    );
+                    return self.work_exceeded(col_num);
                 }
                 self.pos += 1;
                 if self.pos < bytes.len() && bytes[self.pos] == b'\n' {
                     if !spend_work(self.work, self.limits.max_work, 1) {
-                        return ScanResult::Error(
-                            ValidationErrorKind::WorkBudgetExceeded,
-                            format!("csv work budget exceeded ({})", self.limits.max_work),
-                            Some(col_num),
-                        );
+                        return self.work_exceeded(col_num);
                     }
                     self.pos += 1;
                 }
@@ -621,41 +628,13 @@ impl<'a, 'w> RowScanner<'a, 'w> {
             }
             if bytes[self.pos] == b'\n' {
                 if !spend_work(self.work, self.limits.max_work, 1) {
-                    return ScanResult::Error(
-                        ValidationErrorKind::WorkBudgetExceeded,
-                        format!("csv work budget exceeded ({})", self.limits.max_work),
-                        Some(col_num),
-                    );
+                    return self.work_exceeded(col_num);
                 }
                 self.pos += 1;
                 break;
             }
         }
         ScanResult::Row(row)
-    }
-
-    fn consume_to_eol(&mut self) -> bool {
-        let bytes = self.input.as_bytes();
-        while self.pos < bytes.len() {
-            if !spend_work(self.work, self.limits.max_work, 1) {
-                return false;
-            }
-            let b = bytes[self.pos];
-            self.pos += 1;
-            if b == b'\r' {
-                if self.pos < bytes.len() && bytes[self.pos] == b'\n' {
-                    if !spend_work(self.work, self.limits.max_work, 1) {
-                        return false;
-                    }
-                    self.pos += 1;
-                }
-                break;
-            }
-            if b == b'\n' {
-                break;
-            }
-        }
-        true
     }
 }
 

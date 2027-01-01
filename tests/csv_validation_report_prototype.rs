@@ -128,10 +128,10 @@ fn cumulative_work_budget_stops_scanning() {
 #[test]
 fn malformed_rows_count_against_max_rows() {
     let schema = sample_schema();
-    let input = "item,price,taxed\nbad\"1,1.00,true\nbad\"2,2.00,false\n";
+    let input = "item,price,taxed\nbad\"1,1.00,true\n";
     let limits = ValidationLimits {
         csv: CsvLimits {
-            max_rows: 1,
+            max_rows: 0,
             ..CsvLimits::default()
         },
         max_diagnostics: 10,
@@ -141,39 +141,52 @@ fn malformed_rows_count_against_max_rows() {
     assert!(!report.is_valid());
     assert!(report.valid_table.is_none());
     assert!(report.truncated);
-    assert_eq!(report.diagnostics.len(), 2);
+    assert_eq!(report.diagnostics.len(), 1);
     assert_eq!(
         report.diagnostics[0].kind,
-        ValidationErrorKind::UnexpectedQuote
-    );
-    assert_eq!(
-        report.diagnostics[1].kind,
         ValidationErrorKind::RowLimitExceeded
     );
 }
 
 #[test]
-fn recovery_bytes_in_consume_to_eol_are_charged_to_work_budget() {
+fn error_before_later_quoted_multiline_field_stops_safely() {
     let schema = sample_schema();
-    let padding = "x".repeat(40);
-    let input = format!("item,price,taxed\nbad\"{padding}\nok,1.00,true\n");
+    // Col 1 is overlong and col 2 contains a quoted newline. Stopping safely must emit only
+    // the col 1 error and never treat the embedded newline inside col 2 as a new record.
+    let input = "item,price,taxed\ntoolongcell,\"1.00\nstill_quoted\",true\nok,2.00,false\n";
     let limits = ValidationLimits {
         csv: CsvLimits {
-            // Enough for the header + "bad\"", NOT enough to consume the 40-byte recovery tail.
-            max_work: 30,
+            max_cell_len: 5,
             ..CsvLimits::default()
         },
         max_diagnostics: 10,
     };
-    let report = validate_csv(&input, &schema, limits);
+    let report = validate_csv(input, &schema, limits);
 
     assert!(!report.is_valid());
     assert!(report.valid_table.is_none());
     assert!(report.truncated);
+    assert_eq!(report.diagnostics.len(), 1);
+    assert_eq!(report.diagnostics[0].kind, ValidationErrorKind::CellTooLong);
+    assert_eq!(report.diagnostics[0].row, Some(2));
+    assert_eq!(report.diagnostics[0].column, Some(1));
+}
+
+#[test]
+fn header_framing_error_sets_truncated() {
+    let schema = sample_schema();
+    let input = "item\"bad,price,taxed\na,1.00,true\n";
+    let report = validate_csv(input, &schema, ValidationLimits::default());
+
+    assert!(!report.is_valid());
+    assert!(report.valid_table.is_none());
+    assert!(report.truncated);
+    assert_eq!(report.diagnostics.len(), 1);
     assert_eq!(
-        report.diagnostics.last().unwrap().kind,
-        ValidationErrorKind::WorkBudgetExceeded
+        report.diagnostics[0].kind,
+        ValidationErrorKind::UnexpectedQuote
     );
+    assert_eq!(report.diagnostics[0].row, Some(1));
 }
 
 #[test]
