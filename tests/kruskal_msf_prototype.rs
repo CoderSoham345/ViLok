@@ -1,10 +1,16 @@
 #![forbid(unsafe_code)]
 #[path = "../src/kruskal_msf_prototype.rs"]
 mod kruskal_msf_prototype;
+#[path = "../src/weighted_graph_prototype.rs"]
+#[allow(dead_code)]
+mod weighted_graph_prototype;
 
 use kruskal_msf_prototype::{ComponentTree, Error, ForestEdge, Limits, minimum_spanning_forest};
 use vilok::decimal;
 use vilok::decimal::Decimal;
+use weighted_graph_prototype::{
+    Error as GraphError, Graph as WeightedGraph, Limits as GraphLimits,
+};
 
 fn d(s: &str) -> Decimal {
     Decimal::parse(s).unwrap()
@@ -399,4 +405,153 @@ fn tiny_work_budgets_fail_before_preallocation() {
             Err(Error::Limit)
         );
     }
+}
+
+fn map_graph_error(err: GraphError) -> Error {
+    match err {
+        GraphError::DuplicateNode => Error::DuplicateNode,
+        GraphError::UnknownNode => Error::UnknownNode,
+        GraphError::DuplicateEdge => Error::DuplicateEdge,
+        GraphError::NegativeWeight => Error::NegativeWeight,
+        GraphError::Overflow => Error::Overflow,
+        GraphError::Limit => Error::Limit,
+    }
+}
+
+fn to_graph_limits(limits: Limits) -> GraphLimits {
+    GraphLimits {
+        nodes: limits.nodes,
+        arcs: limits.arcs,
+        work: limits.work,
+        output: limits.output,
+    }
+}
+
+#[test]
+fn matches_weighted_graph_prototype_validation_semantics() {
+    type ValidationCase<'a> = (
+        &'a [u32],
+        &'a [(u32, u32, Decimal)],
+        Limits,
+        std::result::Result<(), Error>,
+    );
+    let cases: &[ValidationCase<'_>] = &[
+        // Duplicate node
+        (&[1, 1], &[], default_limits(), Err(Error::DuplicateNode)),
+        // Unknown node
+        (
+            &[1, 2],
+            &[(1, 3, d("1"))],
+            default_limits(),
+            Err(Error::UnknownNode),
+        ),
+        // Negative weight
+        (
+            &[1, 2],
+            &[(1, 2, d("-0.01"))],
+            default_limits(),
+            Err(Error::NegativeWeight),
+        ),
+        // Nonnegative zero weight is accepted
+        (&[1, 2], &[(1, 2, d("0"))], default_limits(), Ok(())),
+        // Duplicate forward edge
+        (
+            &[1, 2],
+            &[(1, 2, d("1")), (1, 2, d("2"))],
+            default_limits(),
+            Err(Error::DuplicateEdge),
+        ),
+        // Duplicate reversed undirected edge
+        (
+            &[1, 2],
+            &[(1, 2, d("1")), (2, 1, d("2"))],
+            default_limits(),
+            Err(Error::DuplicateEdge),
+        ),
+        // Duplicate self-loop
+        (
+            &[1, 2],
+            &[(1, 1, d("0")), (1, 1, d("1"))],
+            default_limits(),
+            Err(Error::DuplicateEdge),
+        ),
+        // Single self-loop is accepted and counts as 1 arc
+        (
+            &[1],
+            &[(1, 1, d("5"))],
+            Limits {
+                arcs: 1,
+                ..default_limits()
+            },
+            Ok(()),
+        ),
+        // Undirected non-self-loop edge counts as 2 arcs
+        (
+            &[1, 2],
+            &[(1, 2, d("1"))],
+            Limits {
+                arcs: 1,
+                ..default_limits()
+            },
+            Err(Error::Limit),
+        ),
+        (
+            &[1, 2],
+            &[(1, 2, d("1"))],
+            Limits {
+                arcs: 2,
+                ..default_limits()
+            },
+            Ok(()),
+        ),
+        // 1 undirected edge (2 arcs) + 1 self-loop (1 arc) = 3 arcs
+        (
+            &[1, 2],
+            &[(1, 2, d("1")), (1, 1, d("0"))],
+            Limits {
+                arcs: 2,
+                ..default_limits()
+            },
+            Err(Error::Limit),
+        ),
+        (
+            &[1, 2],
+            &[(1, 2, d("1")), (1, 1, d("0"))],
+            Limits {
+                arcs: 3,
+                ..default_limits()
+            },
+            Ok(()),
+        ),
+    ];
+
+    for (ids, edges, limits, expected) in cases {
+        let graph_res = WeightedGraph::new(ids, edges, false, to_graph_limits(*limits))
+            .map(|_| ())
+            .map_err(map_graph_error);
+        let kruskal_res = minimum_spanning_forest(ids, edges, *limits).map(|_| ());
+        assert_eq!(graph_res, *expected);
+        assert_eq!(kruskal_res, *expected);
+    }
+}
+
+#[test]
+fn output_limit_bounds_each_collection_individually() {
+    // 2 forest edges, 3 components ({1,2,3}, {4}, {5}), 2 isolated vertices.
+    // Total elements across collections exceed 3, but each individual collection is <= 3.
+    let forest = minimum_spanning_forest(
+        &[1, 2, 3, 4, 5],
+        &[(1, 2, d("1")), (2, 3, d("2"))],
+        Limits {
+            nodes: 8,
+            arcs: 16,
+            work: 4096,
+            output: 3,
+        },
+    )
+    .unwrap();
+    assert_eq!(forest.edges.len(), 2);
+    assert_eq!(forest.components.len(), 3);
+    assert_eq!(forest.components[0].vertices.len(), 3);
+    assert_eq!(forest.isolated_vertices.len(), 2);
 }

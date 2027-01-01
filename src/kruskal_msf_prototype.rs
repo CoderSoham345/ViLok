@@ -1,16 +1,33 @@
 //! Proposal only: bounded Kruskal minimum spanning forest over undirected weighted graphs.
+//!
+//! `Limits`, `Error`, and input validation intentionally mirror `src/weighted_graph_prototype.rs`
+//! (undirected mode) rather than importing it directly because:
+//! 1. `weighted_graph_prototype` is a private `#[cfg(feature = "candidate-graph-library")]` module in
+//!    `src/lib.rs`, whereas this module remains standalone and proposal-only.
+//! 2. `weighted_graph_prototype::Graph` keeps `ids` and `adj` private and exposes no weighted
+//!    edge-list accessor (`neighbors` returns unweighted vertex IDs and does not preserve input
+//!    edge order), so Kruskal's deterministic input-order tie-breaking cannot extract `(u, v, w)`
+//!    edges from `Graph` without modifying `src/weighted_graph_prototype.rs`.
 #![forbid(unsafe_code)]
 
 use crate::decimal::Decimal;
 
+/// Resource bounds for [`minimum_spanning_forest`], matching `weighted_graph_prototype::Limits`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
+    /// Maximum number of input vertices.
     pub nodes: usize,
+    /// Maximum number of directed arcs (`2` per non-self-loop undirected edge, `1` per self-loop).
     pub arcs: usize,
+    /// Maximum abstract work units before returning [`Error::Limit`].
     pub work: usize,
+    /// Per-collection element cap: bounds each returned collection individually
+    /// (`Forest::edges`, `Forest::components`, each `ComponentTree::vertices` and
+    /// `ComponentTree::edges`, and `Forest::isolated_vertices`), not the sum across `Forest`.
     pub output: usize,
 }
 
+/// Validation and resource-limit errors, matching `weighted_graph_prototype::Error`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     DuplicateNode,
@@ -179,6 +196,9 @@ fn merge_sort_edges(edges: &mut Vec<IndexedEdge>, left: &mut usize) -> Result<()
 ///
 /// Ties between equal-weight edges are broken deterministically by input edge order.
 /// Isolated vertices are preserved as single-vertex components with zero weight.
+/// `limits.output` bounds each returned collection individually (`Forest::edges`,
+/// `Forest::components`, each `ComponentTree::vertices` and `ComponentTree::edges`, and
+/// `Forest::isolated_vertices`), rather than the combined element count across `Forest`.
 pub fn minimum_spanning_forest(
     ids: &[u32],
     edges: &[(u32, u32, Decimal)],
