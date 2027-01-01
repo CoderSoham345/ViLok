@@ -1297,7 +1297,6 @@ fn playground_syntax_reference_tab_and_approved_content() {
     assert!(rs.contains("\"Candidate\""));
     assert!(rs.contains("syntaxSearchInput"));
 }
-}
 
 #[test]
 fn playground_syntax_reference_approved_snippets_check() {
