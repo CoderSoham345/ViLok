@@ -2,11 +2,15 @@ mod big_decimal;
 mod dictionary;
 mod library;
 mod library_csv;
+#[cfg(feature = "candidate-graph-library")]
+mod library_graph;
 mod library_json;
 #[cfg(feature = "candidate-markup-data")]
 mod library_markup;
 mod library_math;
 mod library_matrix;
+#[cfg(feature = "candidate-numerical-helpers")]
+mod library_numerics;
 #[cfg(feature = "candidate-pattern-matching")]
 mod library_pattern;
 mod library_stats;
