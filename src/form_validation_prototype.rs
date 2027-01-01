@@ -145,8 +145,8 @@ impl Form {
             if spec.initial.len() > MAX_TEXT_BYTES {
                 return Err(Error::TextTooLong(spec.id));
             }
-            let committed = validate(spec.kind, spec.initial)
-                .map_err(|_| Error::InvalidInitial(spec.id))?;
+            let committed =
+                validate(spec.kind, spec.initial).map_err(|_| Error::InvalidInitial(spec.id))?;
             fields.push(Field {
                 id: spec.id,
                 label: spec.label,
