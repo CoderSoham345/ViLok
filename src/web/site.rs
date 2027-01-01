@@ -465,8 +465,14 @@ fn build_examples_page() -> String {
         <input id="exampleSearch" type="search" placeholder="Search examples by name or keyword…">
         <label class="sr-only" for="exampleCategory">Filter by category</label>
         <select id="exampleCategory" class="btn"><option value="all">All categories</option>{options}</select>
+        <button id="clearGalleryFilters" class="btn" type="button" hidden>Clear filters</button>
       </div>
+      <p id="exampleMatchCount" class="section-intro" role="status" aria-live="polite"></p>
       <div class="grid-2">{cards}</div>
+      <div id="exampleNoMatches" class="callout" hidden>
+        <p>No examples match your current search and category filters.</p>
+        <button id="resetGalleryFiltersEmpty" class="btn btn-sm" type="button">Reset filters</button>
+      </div>
     </div></section>"#
     );
     layout(
