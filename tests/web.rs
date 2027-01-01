@@ -1286,7 +1286,6 @@ fn playground_check_and_run_keep_focus_and_announce_results() {
 }
 
 #[test]
- feat/playground-syntax-reference-267
 fn playground_syntax_reference_tab_and_approved_content() {
     let html = std::fs::read_to_string("playground/index.html").unwrap();
     assert!(html.contains("id=\"tabSyntax\""));

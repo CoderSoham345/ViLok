@@ -1204,6 +1204,15 @@ fn render_syntax_items(list_el: &Element, category: &str, query: &str) {
     clear(list_el);
     let mut shown = 0usize;
     for entry in SYNTAX_REFERENCE {
+        if !syntax_entry_matches(entry, category, query) {
+            continue;
+        }
+        shown += 1;
+        let card = element("article", "res-item", "");
+        append(&card, &element("h3", "res-title", entry.title));
+        append(
+            &card,
+            &element(
                 "div",
                 "res-meta",
                 &format!("{} · {}", entry.category, entry.status),
