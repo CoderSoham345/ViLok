@@ -1309,7 +1309,9 @@ fn playground_mobile_pane_switcher_accessibility() {
     // Runtime handler updates aria-pressed and restores focus off hidden panes.
     assert!(rs.contains("attr(&b, \"aria-pressed\""));
     assert!(rs.contains("active_el.closest(\".pane\")"));
+}
 
+#[test]
 fn examples_gallery_filter_ux_markup_and_handlers() {
     let site_rs = std::fs::read_to_string("src/web/site.rs").unwrap();
     assert!(site_rs.contains("id=\"exampleMatchCount\""));
