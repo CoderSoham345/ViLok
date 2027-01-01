@@ -52,6 +52,10 @@ const GROUPS: &[&str] = &[
     "stats",
     "text",
     "units",
+    #[cfg(feature = "candidate-matrix-library")]
+    "matrix",
+    #[cfg(feature = "candidate-matrix-library")]
+    "vector",
     #[cfg(feature = "candidate-pattern-matching")]
     "pattern",
     #[cfg(feature = "candidate-uri-utils")]
@@ -190,6 +194,11 @@ mod tests {
             ("stats.product", true),
             ("text.length", true),
             ("units.convert", true),
+            (
+                "matrix.identity",
+                cfg!(feature = "candidate-matrix-library"),
+            ),
+            ("vector.dot", cfg!(feature = "candidate-matrix-library")),
             (
                 "pattern.matches",
                 cfg!(feature = "candidate-pattern-matching"),
