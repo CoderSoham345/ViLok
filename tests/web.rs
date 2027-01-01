@@ -1297,3 +1297,54 @@ fn playground_syntax_reference_tab_and_approved_content() {
     assert!(rs.contains("\"Candidate\""));
     assert!(rs.contains("syntaxSearchInput"));
 }
+
+#[test]
+fn playground_syntax_reference_approved_snippets_check() {
+    let rs = std::fs::read_to_string("web-ui/src/playground.rs").unwrap();
+    let start = rs
+        .find("const SYNTAX_REFERENCE:")
+        .expect("SYNTAX_REFERENCE table");
+    let end = rs[start..]
+        .find("];")
+        .expect("SYNTAX_REFERENCE closing bracket")
+        + start;
+    let table = &rs[start..end];
+
+    let mut checked = 0usize;
+    for entry in table.split("SyntaxEntry {").skip(1) {
+        if !entry.contains("status: \"Approved\"") {
+            continue;
+        }
+        let s_start = entry.find("snippet: \"").expect("snippet field") + "snippet: \"".len();
+        let rest = &entry[s_start..];
+        let mut raw = String::new();
+        let mut chars = rest.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                match chars.next() {
+                    Some('n') => raw.push('\n'),
+                    Some('"') => raw.push('"'),
+                    Some('\\') => raw.push('\\'),
+                    Some(other) => {
+                        raw.push('\\');
+                        raw.push(other);
+                    }
+                    None => break,
+                }
+            } else if ch == '"' {
+                break;
+            } else {
+                raw.push(ch);
+            }
+        }
+        assert!(
+            engine::check(&raw).is_ok(),
+            "Approved syntax snippet failed engine::check:\n{raw}"
+        );
+        checked += 1;
+    }
+    assert!(
+        checked >= 5,
+        "expected at least 5 Approved snippets, got {checked}"
+    );
+}

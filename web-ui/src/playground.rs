@@ -1186,6 +1186,20 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
     },
 ];
 
+fn syntax_entry_matches(entry: &SyntaxEntry, category: &str, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    let cat_ok =
+        category.eq_ignore_ascii_case("all") || entry.category.eq_ignore_ascii_case(category);
+    let q_ok = q.is_empty()
+        || format!(
+            "{} {} {} {} {}",
+            entry.category, entry.title, entry.status, entry.snippet, entry.note
+        )
+        .to_lowercase()
+        .contains(&q);
+    cat_ok && q_ok
+}
+
 fn render_syntax_items(list_el: &Element, category: &str, query: &str) {
     clear(list_el);
     let q = query.trim().to_lowercase();
