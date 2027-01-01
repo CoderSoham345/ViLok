@@ -80,6 +80,12 @@ fn keyboard_navigation_and_collapse_focus_recovery() {
         tree.handle_key(TreeKey::ArrowDown).unwrap(),
         Some(NodeId(3))
     );
+    assert_eq!(tree.label(NodeId(3)), Some("child-b"));
+    assert_eq!(tree.handle_key(TreeKey::ArrowUp).unwrap(), Some(NodeId(2)));
+    assert_eq!(
+        tree.handle_key(TreeKey::ArrowLeft).unwrap(),
+        Some(NodeId(1))
+    );
     assert_eq!(tree.handle_key(TreeKey::End).unwrap(), Some(NodeId(4)));
     assert_eq!(tree.handle_key(TreeKey::Home).unwrap(), Some(NodeId(1)));
 
