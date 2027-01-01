@@ -1202,7 +1202,6 @@ fn syntax_entry_matches(entry: &SyntaxEntry, category: &str, query: &str) -> boo
 
 fn render_syntax_items(list_el: &Element, category: &str, query: &str) {
     clear(list_el);
-    let q = query.trim().to_lowercase();
     let mut shown = 0usize;
     for entry in SYNTAX_REFERENCE {
         let cat_ok =
@@ -1214,7 +1213,7 @@ fn render_syntax_items(list_el: &Element, category: &str, query: &str) {
             )
             .to_lowercase()
             .contains(&q);
-        if !cat_ok || !q_ok {
+        if !syntax_entry_matches(entry, category, query) {
             continue;
         }
         shown += 1;
