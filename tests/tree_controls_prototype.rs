@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 #[path = "../src/tree_controls_prototype.rs"]
 mod tree_controls_prototype;
 
