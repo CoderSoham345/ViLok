@@ -7,9 +7,10 @@ Builds on the approved rectangular `Matrix` (`#121`) with a checked Kronecker pr
 - **Two functions**: `kronecker_shape` checks sizes and returns the result's rows and columns. `kronecker` calls it, then builds the new matrix.
 - **Row-major order**: Result cells run left to right, then top to bottom. Counting from 1, the cell from left `(r, c)` and right `(s, d)` is at row `(r - 1) * right rows + s`, column `(c - 1) * right columns + d`.
 - **Order of checks**:
-  1. Row, column and cell counts, using checked multiplication.
-  2. Output limits from `MatrixLimits`: rows, columns and cells.
-  3. The work limit, `max_work`. Each result cell costs one multiplication.
-  4. Only then is the result allocated.
+  1. Both matrices must have at least one row and one column.
+  2. Row, column and cell counts, using checked multiplication.
+  3. Output limits from `MatrixLimits`: rows, columns and cells.
+  4. The work limit, `max_work`. Each result cell costs one multiplication.
+  5. Only then is the result allocated.
 - **Exact numbers**: Cells use `Decimal::checked_mul`. A result that is too large, too small or needs more than 18 decimal places is an error naming the row and column. Nothing is rounded.
 - **Atomic failure**: Any error returns only a message, never a partial matrix. Both inputs stay unchanged.

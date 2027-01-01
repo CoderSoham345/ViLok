@@ -5,13 +5,23 @@ use vilok::decimal::Decimal;
 use vilok::matrix_prototype::{Matrix, MatrixLimits};
 
 /// Result `(rows, columns)` for two `(rows, columns)` shapes, without allocating.
-/// Checks size overflow, then output limits, then work (one unit per multiplication).
+/// Checks for zero rows or columns, then size overflow, then output limits, then work
+/// (one unit per multiplication).
 pub fn kronecker_shape(
     left: (usize, usize),
     right: (usize, usize),
     limits: MatrixLimits,
     max_work: usize,
 ) -> Result<(usize, usize), String> {
+    for (name, (rows, columns)) in [("left", left), ("right", right)] {
+        for (dimension, count) in [("row", rows), ("column", columns)] {
+            if count == 0 {
+                return Err(format!(
+                    "Kronecker product {name} matrix must have at least one {dimension}"
+                ));
+            }
+        }
+    }
     let rows = left
         .0
         .checked_mul(right.0)

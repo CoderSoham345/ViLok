@@ -104,6 +104,23 @@ fn each_limit_accepts_the_exact_size_and_rejects_one_less() {
 }
 
 #[test]
+fn zero_dimensions_are_rejected_before_overflow_and_limits() {
+    // 2 * usize::MAX overflows and every limit is too small, so the zero check must run first.
+    let huge = (usize::MAX, usize::MAX);
+    for (left, right, message) in [
+        ((0, 2), huge, "left matrix must have at least one row"),
+        ((2, 0), huge, "left matrix must have at least one column"),
+        (huge, (0, 2), "right matrix must have at least one row"),
+        (huge, (2, 0), "right matrix must have at least one column"),
+    ] {
+        assert_eq!(
+            kronecker_shape(left, right, limits(1, 1, 1), 0),
+            Err(format!("Kronecker product {message}"))
+        );
+    }
+}
+
+#[test]
 fn size_overflow_is_reported_before_any_limit() {
     // Real matrices this large would not fit in memory, so only shapes are used.
     for (left, right, name) in [
