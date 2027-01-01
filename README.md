@@ -12,7 +12,7 @@ ViLok is a programming language for people who want to read what their code does
 
 [![Windows, macOS and Linux CI](https://github.com/sazid63/ViLok/actions/workflows/check.yml/badge.svg)](https://github.com/sazid63/ViLok/actions/workflows/check.yml)
 
-**Source preview.** The terminal interpreter is written in Rust. The local browser playground uses the same engine compiled to WebAssembly. There is no published release yet; the package version is still `0.2.0`. You can build it from source on Windows, macOS or Linux.
+**Current state (January 2027): source preview, package `0.2.0`.** ViLok is now capable of building useful offline applications, with a Rust interpreter and the same engine running in the browser through WebAssembly. There is no published release yet. Build from source on Windows, macOS or Linux.
 
 ## Run your first program
 
@@ -24,18 +24,18 @@ cd ViLok
 cargo run -- demo
 ```
 
-The demo is an interactive quiz. To check and run a file instead, try the [decimal example](examples/decimal.vilok):
+The demo is an interactive quiz. For a more substantial program, try the [seven-day water meter report](examples/apps/water-meter-report.vilok). It validates cumulative readings, stores daily consumption in a typed table, tracks peaks and calculates weekly statistics with exact decimals.
 
 ```sh
-cargo run -- check examples/decimal.vilok
-cargo run -- run examples/decimal.vilok
+cargo run --locked -- check examples/apps/water-meter-report.vilok
+cargo run --locked -- run examples/apps/water-meter-report.vilok
 ```
 
 <p align="center">
-  <img src="docs/art/decimal-trace.svg" width="820" alt="In decimal.vilok, a price of 19.99 times three prints Total: 59.97. Dividing by three prints Average: 19.99.">
+  <img src="docs/art/water-meter-showcase.svg" width="900" alt="Selected source lines and actual terminal results from the ViLok water meter report: typed tables, bounded iteration, conditional branches, task calls, and exact statistics.">
 </p>
 
-Try changing the price from `19.99` to `0.10` and run it again. The total is now `0.3`: ViLok calculates in base ten rather than approximating the price in binary floating point.
+Try the [documented input and output](examples/apps/README.md#water-meter-report), or explore the full [expense tracker](examples/apps/expense-tracker.vilok), [inventory manager](examples/apps/inventory-manager.vilok), and [parcel dispatch planner](examples/apps/parcel-dispatch-planner.vilok). These are ordinary ViLok CLI programs, not native desktop executables.
 
 ### Write one yourself
 
@@ -64,7 +64,17 @@ For a program with two paths, run [discount.vilok](examples/discount.vilok). Ent
 
 Names use lowercase letters and underscores. A `note` line is for the reader; ViLok skips it. The [one-page guide](docs/guide.md) covers comparisons, arithmetic, brackets and lists. The [specification](docs/specification.md) gives the exact grammar.
 
-**On main, but experimental:** records, list iteration, yes/no values, optional scalar annotations, numeric helpers, repeat-count expressions and tasks with return values. Their presence in the interpreter doesn't make the wording final. See the [language decisions](docs/decisions.md) and [open design questions](docs/design/decisions-needed.md) before relying on these forms.
+### Current feature status
+
+| Scope | What works |
+| --- | --- |
+| **Approved in normal builds** | Typed tasks, fixed records, list iteration and ranges, conditional loops, catchable data failures, exact decimals and explicit BigDecimal conversion. |
+| **Collections** | Typed dictionaries and tables, fixed arrays and matrices, immutable nested values, tuples, ordered scalar sets, FIFO and priority queues; checked matrix arithmetic. |
+| **Pure standard library** | Bounded Unicode text, typed JSON and CSV, units, math and exact statistics, including weighted means and moving-window results. |
+| **Applications and tooling** | Runnable offline CLI apps, Rust/WASM playground, diagnostics, editor highlighting and contributor examples. |
+| **Experimental / opt-in** | Named modules, additional matrix and numerical helpers, local graph analysis, patterns, URI and markup utilities; public syntax and APIs are not settled. The browser GUI preview hosts calculator, greeter and unit converter scenes, but ordinary ViLok files cannot open native windows. |
+
+For the precise boundary between supported commands and candidate prototypes, see the [feature inventory](docs/feature-inventory.md), [language decisions](docs/decisions.md), and [GUI preview](docs/design/gui-framework-preview.md). The project is actively developing toward a broader general-purpose language, not yet a stable 1.0 release.
 
 ## What a program can touch
 
