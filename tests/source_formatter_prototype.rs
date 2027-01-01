@@ -55,14 +55,16 @@ fn format_preserves_nested_branches_and_comments() {
 
 #[test]
 fn preserves_trailing_comment_whitespace() {
-    let input = "# keep trailing spaces   \n";
+    let input = "note keep trailing spaces   \n";
     let formatted = format_source(input).unwrap();
-    assert_eq!(formatted, "# keep trailing spaces   \n");
+    assert_eq!(formatted, "note keep trailing spaces   \n");
 }
 
 #[test]
 fn indents_nested_otherwise_and_otherwise_if_blocks() {
     let input = "\
+set a to yes
+set b to no
 if a
 show 1
 otherwise if b
@@ -72,6 +74,8 @@ show 3
 end if
 ";
     let expected = "\
+set a to yes
+set b to no
 if a
   show 1
 otherwise if b
@@ -87,7 +91,7 @@ end if
 fn rejects_output_exceeding_max_format_bytes() {
     let mut input = String::new();
     for _ in 0..30 {
-        input.push_str("if true\n");
+        input.push_str("if yes\n");
     }
     // Deeply nested lines expand substantially when indented, pushing output past 64 KiB.
     for _ in 0..1200 {

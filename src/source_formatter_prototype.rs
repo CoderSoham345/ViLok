@@ -19,7 +19,12 @@ pub fn format_source(input: &str) -> Result<String, String> {
     let mut depth: usize = 0;
     for line in input.lines() {
         let raw = line.strip_suffix('\r').unwrap_or(line);
-        let trimmed = raw.trim_start();
+        let lead = raw.trim_start();
+        let trimmed = if lead.starts_with("note") {
+            lead
+        } else {
+            lead.trim_end()
+        };
         if trimmed.trim_end().is_empty() {
             if out.len() + 1 > MAX_FORMAT_BYTES {
                 return Err(format!("formatted output exceeds limit {MAX_FORMAT_BYTES}"));
