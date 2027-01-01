@@ -517,10 +517,9 @@ fn mobile_pane(name: &str) {
             && let Some(btn) = all(".tab-btn")
                 .into_iter()
                 .find(|b| b.get_attribute("data-mobile-pane").as_deref() == Some(name))
+            && let Some(html_btn) = btn.dyn_ref::<web_sys::HtmlElement>()
         {
-            if let Some(html_btn) = btn.dyn_ref::<web_sys::HtmlElement>() {
-                let _ = html_btn.focus();
-            }
+            let _ = html_btn.focus();
         }
     }
 }
@@ -843,10 +842,8 @@ fn set_shortcuts_open(open: bool, restore_focus: bool) {
     attr(&btn, "aria-expanded", if open { "true" } else { "false" });
     if open {
         let _ = get("shortcutsCloseBtn").focus();
-    } else if restore_focus {
-        if let Some(html_btn) = btn.dyn_ref::<web_sys::HtmlElement>() {
-            let _ = html_btn.focus();
-        }
+    } else if restore_focus && let Some(html_btn) = btn.dyn_ref::<web_sys::HtmlElement>() {
+        let _ = html_btn.focus();
     }
 }
 fn wire() {
