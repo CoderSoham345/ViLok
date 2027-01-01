@@ -1,0 +1,15 @@
+note Candidate: align machine service intervals using exact whole numbers.
+set minutes_a to 84
+set minutes_b to 126
+set common to library math.gcd using minutes_a, minutes_b
+set next_service to library math.lcm using minutes_a, minutes_b
+set divisible to library math.is_divisible using next_service, minutes_a
+set direction to library math.sign using -15
+set even to library math.is_even using common
+set odd to library math.is_odd using 7
+show common
+show next_service
+show divisible
+show direction
+show even
+show odd

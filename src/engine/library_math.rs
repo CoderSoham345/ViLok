@@ -3,9 +3,8 @@
 //! Every function works on ViLok's ordinary exact `Number` and never uses
 //! binary floating point. Results that cannot be represented exactly fail
 //! instead of being silently rounded, except `math.square_root`, which takes
-//! an explicit number of decimal places. Whole-number helpers that belong to
-//! issue #225 (gcd, lcm, sign, parity, divisibility) and the clamp and
-//! interval checks of issue #194 are deliberately absent.
+//! an explicit number of decimal places. Whole-number candidates (#225) are
+//! independent, default-off calls; clamp and interval checks (#194) stay separate.
 use super::*;
 
 /// Largest exponent accepted by `math.power`. Any base other than -1, 0 or 1
@@ -26,6 +25,14 @@ pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
         | "math.combinations" | "math.permutations" => (vec![Number, Number], Number),
         // Catalog 1.2.0.
         "math.percent_change" => (vec![Number, Number], Number),
+        #[cfg(feature = "candidate-whole-number-library")]
+        "math.gcd" | "math.lcm" => (vec![Number, Number], Number),
+        #[cfg(feature = "candidate-whole-number-library")]
+        "math.sign" => (vec![Number], Number),
+        #[cfg(feature = "candidate-whole-number-library")]
+        "math.is_divisible" => (vec![Number, Number], Kind::Boolean),
+        #[cfg(feature = "candidate-whole-number-library")]
+        "math.is_even" | "math.is_odd" => (vec![Number], Kind::Boolean),
         _ => return None,
     })
 }
@@ -71,6 +78,9 @@ pub(super) fn call(name: &str, args: Vec<Value>, budget: &EvalBudget) -> Result<
     let [a, b] = inputs;
     charge(budget, 1)?;
     match name {
+        #[cfg(feature = "candidate-whole-number-library")]
+        "math.gcd" | "math.lcm" | "math.sign" | "math.is_divisible" | "math.is_even"
+        | "math.is_odd" => whole_number_candidate(name, a, b, budget),
         "math.absolute" => checked(a.checked_abs()),
         "math.floor" => checked(a.round_down()),
         "math.ceiling" => checked(a.round_up()),
@@ -391,5 +401,80 @@ mod tests {
         let before = budget.lists.steps();
         call("math.power", vec![n("1"), n("4096")], &budget).unwrap();
         assert!(budget.lists.steps() > before);
+    }
+}
+
+#[cfg(feature = "candidate-whole-number-library")]
+fn whole_number_candidate(
+    name: &str,
+    a: Decimal,
+    b: Decimal,
+    budget: &EvalBudget,
+) -> Result<Value, Fault> {
+    use crate::whole_number_helpers_prototype as exact;
+    // The language Number is a canonical signed-64-bit exact whole value;
+    // widen before taking a magnitude or computing a remainder.
+    let operand = |n: Decimal| {
+        n.to_i64()
+            .map(|n| exact::ExactNumber {
+                unscaled: i128::from(n),
+                scale: 0,
+            })
+            .ok_or_else(|| Fault::skippable("Integer helpers require whole Numbers."))
+    };
+    let to_fault = |e: exact::MathError| {
+        if e.is_uncatchable() {
+            Fault::from(e.message)
+        } else {
+            Fault::skippable(e.message)
+        }
+    };
+    let narrow = |n: i128| {
+        i64::try_from(n)
+            .map(|n| Value::Number(Decimal::from(n)))
+            .map_err(|_| Fault::from("The exact whole-number result exceeds the Number range."))
+    };
+    let tick = || {
+        budget.lists.charge_steps(1).map_err(|e| exact::MathError {
+            kind: exact::MathErrorKind::StepLimitExceeded,
+            message: e.to_string(),
+        })
+    };
+    let a = operand(a)?;
+    match name {
+        "math.gcd" => narrow(exact::gcd_metered(a, operand(b)?, tick).map_err(to_fault)?),
+        "math.lcm" => narrow(exact::lcm_metered(a, operand(b)?, tick).map_err(to_fault)?),
+        "math.sign" => narrow(i128::from(exact::sign(a).map_err(to_fault)?)),
+        "math.is_divisible" => exact::is_divisible(a, operand(b)?)
+            .map(Value::Boolean)
+            .map_err(to_fault),
+        "math.is_even" => exact::is_even(a).map(Value::Boolean).map_err(to_fault),
+        "math.is_odd" => exact::is_odd(a).map(Value::Boolean).map_err(to_fault),
+        _ => Err("Unknown whole-number candidate.".into()),
+    }
+}
+
+#[cfg(all(test, feature = "candidate-whole-number-library"))]
+mod whole_number_budget_tests {
+    use super::*;
+    #[test]
+    fn gcd_charges_the_existing_run_meter_and_cannot_skip_exhaustion() {
+        let budget = EvalBudget::new(100);
+        let args = || {
+            vec![
+                Value::Number(Decimal::from(84)),
+                Value::Number(Decimal::from(126)),
+            ]
+        };
+        let before = budget.lists.steps();
+        assert!(
+            matches!(call("math.gcd", args(), &budget).unwrap(), Value::Number(n) if n == Decimal::from(42))
+        );
+        assert_eq!(budget.lists.steps() - before, 4); // base charge + three divisions
+        let remaining = budget.lists.limits().max_iterations - budget.lists.steps();
+        budget.lists.charge_steps(remaining - 2).unwrap();
+        let fault = call("math.gcd", args(), &budget).unwrap_err();
+        assert!(!fault.skippable);
+        assert_eq!(budget.lists.steps(), budget.lists.limits().max_iterations);
     }
 }
