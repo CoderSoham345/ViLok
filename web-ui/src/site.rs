@@ -83,22 +83,10 @@ fn search() {
     let q = input("searchInput").value().trim().to_lowercase();
     clear(&results);
     if q.is_empty() {
-        render_search_status(
-            &results,
-            "Start searching documentation",
-            "Type a keyword to filter local docs pages. All search stays offline on this device.",
-            None,
-            false,
-        );
+        render_search_view(&results, SearchView::Idle, &[], &q);
         return;
     }
-    render_search_status(
-        &results,
-        "Searching...",
-        "Checking the local documentation index.",
-        None,
-        false,
-    );
+    render_search_view(&results, SearchView::Loading, &[], &q);
     spawn_local(async move {
         let result = search_index().await;
         let current_q = input("searchInput").value().trim().to_lowercase();
@@ -122,64 +110,7 @@ fn search() {
         };
         let results = get("searchResults");
         clear(&results);
-        match view {
-            SearchView::Idle => {
-                render_search_status(
-                    &results,
-                    "Start searching documentation",
-                    "Type a keyword to filter local docs pages. All search stays offline on this device.",
-                    None,
-                    false,
-                );
-            }
-            SearchView::Loading => {
-                render_search_status(
-                    &results,
-                    "Searching...",
-                    "Checking the local documentation index.",
-                    None,
-                    false,
-                );
-            }
-            SearchView::Empty => {
-                render_search_status(
-                    &results,
-                    "No matching pages found",
-                    &format!(
-                        "No local docs matched \"{q}\". Try a shorter keyword or clear the search."
-                    ),
-                    Some("Clear search"),
-                    true,
-                );
-            }
-            SearchView::Error => {
-                render_search_status(
-                    &results,
-                    "Search could not load",
-                    "The local search index failed to load. Check your connection or retry.",
-                    Some("Try again"),
-                    false,
-                );
-            }
-            SearchView::Results(titles) => {
-                for title in titles.into_iter().take(12) {
-                    if let Some(e) = entries_owned.iter().find(|item| item.title == title) {
-                        let link = element("a", "search-item", "");
-                        attr(&link, "href", &e.url);
-                        append(&link, &element("div", "search-item-title", &e.title));
-                        append(
-                            &link,
-                            &element(
-                                "div",
-                                "search-item-meta",
-                                &format!("{} - {}", e.category, e.summary),
-                            ),
-                        );
-                        append(&results, &link);
-                    }
-                }
-            }
-        }
+        render_search_view(&results, view, &entries_owned, &q);
     });
 }
 fn open_search() {
