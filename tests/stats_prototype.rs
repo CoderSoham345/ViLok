@@ -344,3 +344,26 @@ fn interquartile_range_rounds_once_from_unrounded_quartiles() {
     assert_eq!(exact.third, d(175, 18));
     assert_eq!(exact.interquartile_range, d(5, 17));
 }
+
+#[test]
+fn quantile_item_limit_is_enforced_before_scale_validation() {
+    // Regression: an oversized sample containing an unsupported scale
+    // must return the item limit, without scanning the whole input for
+    // scale validation first.
+    let oversized = [d(1, 19), d(2, 0), d(3, 0)];
+    let tight = StatsLimits {
+        max_items: 2,
+        max_steps: 2048,
+    };
+    let err = quantile(&oversized, 50, tight).unwrap_err();
+    assert_eq!(err.kind, StatsErrorKind::ItemLimitExceeded);
+    assert!(err.is_uncatchable());
+    assert_eq!(
+        quartiles(&oversized, tight).unwrap_err().kind,
+        StatsErrorKind::ItemLimitExceeded
+    );
+    assert_eq!(
+        interquartile_range(&oversized, tight).unwrap_err().kind,
+        StatsErrorKind::ItemLimitExceeded
+    );
+}

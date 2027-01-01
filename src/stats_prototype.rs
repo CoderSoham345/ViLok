@@ -96,13 +96,7 @@ fn align(a: Decimal, b: Decimal) -> Result<(i128, i128), StatsError> {
     Ok((x, y))
 }
 
-fn sorted_copy(values: &[Decimal], limits: StatsLimits) -> Result<Vec<Decimal>, StatsError> {
-    if values.is_empty() {
-        return Err(StatsError::new(
-            StatsErrorKind::EmptyInput,
-            "cannot compute statistic on an empty list",
-        ));
-    }
+fn enforce_item_limit(values: &[Decimal], limits: StatsLimits) -> Result<(), StatsError> {
     if values.len() > limits.max_items {
         return Err(StatsError::new(
             StatsErrorKind::ItemLimitExceeded,
@@ -113,6 +107,17 @@ fn sorted_copy(values: &[Decimal], limits: StatsLimits) -> Result<Vec<Decimal>, 
             ),
         ));
     }
+    Ok(())
+}
+
+fn sorted_copy(values: &[Decimal], limits: StatsLimits) -> Result<Vec<Decimal>, StatsError> {
+    if values.is_empty() {
+        return Err(StatsError::new(
+            StatsErrorKind::EmptyInput,
+            "cannot compute statistic on an empty list",
+        ));
+    }
+    enforce_item_limit(values, limits)?;
     let mut out: Vec<Decimal> = values.iter().map(|d| d.normalize()).collect();
     let mut steps = 0usize;
     for i in 1..out.len() {
@@ -490,6 +495,10 @@ pub fn quantile(values: &[Decimal], p: u32, limits: StatsLimits) -> Result<Decim
             format!("percentile {p} out of bounds: expected 0..=100"),
         ));
     }
+    // Enforce the item limit before scanning the sample for scale
+    // validation, so an oversized input is rejected without first
+    // walking all of it.
+    enforce_item_limit(values, limits)?;
     check_supported_scales(values)?;
     let s = sorted_copy(values, limits)?;
     quantile_sorted(&s, p)?.finish()
@@ -557,6 +566,10 @@ fn interquartile_range_exact(
 /// `third - first` difference of the unrounded quartiles, likewise
 /// rounded once, so it never accumulates two rounding errors.
 pub fn quartiles(values: &[Decimal], limits: StatsLimits) -> Result<Quartiles, StatsError> {
+    // Enforce the item limit before scanning the sample for scale
+    // validation, so an oversized input is rejected without first
+    // walking all of it.
+    enforce_item_limit(values, limits)?;
     check_supported_scales(values)?;
     let s = sorted_copy(values, limits)?;
     let first_exact = quantile_sorted(&s, 25)?;
