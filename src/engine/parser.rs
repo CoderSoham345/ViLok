@@ -12,12 +12,40 @@ struct Names<'a> {
     task_names: HashSet<&'a str>,
     procedure_names: HashSet<&'a str>,
     tasks: HashMap<&'a str, TaskSignature<'a>>,
+    /// Every module the host chose, sorted by name.
+    modules: Vec<&'a str>,
 }
 
 #[derive(Clone)]
 struct TaskSignature<'a> {
+    /// The one name the runner uses: `total`, or `money.total` in a module.
+    full_name: &'a str,
     parameters: Vec<TaskParameter<'a>>,
-    return_kind: Kind,
+    /// Unknown until the task body is checked. A procedure never has one.
+    return_kind: Option<Kind>,
+}
+
+impl<'a> TaskSignature<'a> {
+    /// The kind a checked call gives back. A task is always checked after the
+    /// tasks it uses, so a missing kind is refused here and never guessed.
+    fn call_kind(&self, allow_procedure: bool) -> Result<Kind, String> {
+        match self.return_kind {
+            Some(kind) => Ok(kind),
+            // 'do' ignores this kind; a procedure gives nothing back.
+            None if allow_procedure => Ok(Kind::Number),
+            None => Err("Task return dependencies could not be resolved.".into()),
+        }
+    }
+
+    /// The full name for a checked call. When the step already writes it, keep
+    /// those exact words, because symbol analysis finds a call by its place.
+    fn call_name(&self, written: &'a str) -> &'a str {
+        if written == self.full_name {
+            written
+        } else {
+            self.full_name
+        }
+    }
 }
 
 impl<'a> Names<'a> {
@@ -61,6 +89,61 @@ fn task_name_suggestion<'a>(names: &Names<'a>, word: &str) -> Option<&'a str> {
     }
     suggestion.copied()
 }
+
+/// Explains a reference shaped like `module.task` that this scope cannot use.
+/// Anything else, and every build without modules, keeps its usual message.
+fn module_reference_problem(names: &Names<'_>, word: &str) -> Option<String> {
+    if !cfg!(feature = "candidate-modules") || names.task_names.contains(word) {
+        return None;
+    }
+    let (module, task) = word.split_once('.')?;
+    let long = module.len() > 64 || task.len() > 64;
+    if long
+        || !is_valid_name(module)
+        || !is_valid_name(task)
+        || library::enabled_groups().contains(&module)
+    {
+        return None;
+    }
+    if !names.modules.contains(&module) {
+        let mut near = names
+            .modules
+            .iter()
+            .filter(|known| one_edit_or_swap(module.as_bytes(), known.as_bytes()));
+        return Some(match (near.next(), near.next()) {
+            (Some(known), None) => {
+                format!("Unknown module '{module}'. Did you mean '{known}'?")
+            }
+            _ => format!("Unknown module '{module}'. No module with that name was chosen."),
+        });
+    }
+    Some(match task_name_suggestion(names, word) {
+        Some(known) => {
+            format!("Module '{module}' has no task '{task}'. Did you mean '{known}'?")
+        }
+        None => format!("Module '{module}' has no task '{task}'."),
+    })
+}
+
+/// The word in a step that names the task to run, if the step has a place for
+/// one. This is the only list of those places: the checking order and the
+/// recursion check both come from it.
+fn task_position<'a>(tokens: &[&'a str]) -> Option<&'a str> {
+    match tokens {
+        // These two start a block, even when a task has the same name.
+        ["set", _, "to", "record"] => None,
+        ["set", _, "to", "table"] if cfg!(feature = "candidate-tables") => None,
+        ["set", _, "to", "map" | "filter", _, "using", task]
+        | ["do", task]
+        | ["do", task, "using", ..]
+        | ["set", _, "to", task]
+        | ["set", _, "to", task, "using", ..]
+        | ["set", _, "as", _, "to", task]
+        | ["set", _, "as", _, "to", task, "using", ..] => Some(task),
+        _ => None,
+    }
+}
+
 const SMART_QUOTES: [char; 2] = ['“', '”'];
 const QUOTE_HELP: &str =
     "Use straight double quotes, like \"Hello\". Replace the curly quotes around the text.";
@@ -130,7 +213,7 @@ const RESERVED: &[&str] = &[
     "through",
 ];
 
-fn is_valid_name(name: &str) -> bool {
+pub(super) fn is_valid_name(name: &str) -> bool {
     if name.is_empty() || RESERVED.contains(&name) {
         return false;
     }
@@ -332,17 +415,20 @@ fn term<'a>(word: &'a str, names: &Names) -> Result<(Term<'a>, Kind), String> {
     if word == "yes" || word == "no" {
         return Ok((Term::Literal(Value::Boolean(word == "yes")), Kind::Boolean));
     }
+    if let Some(why) = module_reference_problem(names, word) {
+        return Err(why);
+    }
+    if names.task_names.contains(word) {
+        return Err(format!(
+            "'{word}' is a task, not a value. Call it with 'using' after its name."
+        ));
+    }
     if is_whole_literal(word) || word.contains('.') {
         let number = Decimal::parse(word).map_err(|error| error.to_string())?;
         return Ok((Term::Literal(Value::Number(number)), Kind::Number));
     }
     if !is_valid_name(word) {
         return Err(name_error(word));
-    }
-    if names.task_names.contains(word) {
-        return Err(format!(
-            "'{word}' is a task, not a value. Call it with 'using' after its name."
-        ));
     }
     let kind = names.get(word).ok_or_else(|| {
         if word.len() <= DIAGNOSTIC_NAME_LIMIT {
@@ -465,7 +551,7 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-fn kind_name_with_article(kind: Kind) -> &'static str {
+pub(super) fn kind_name_with_article(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "text",
         Kind::Number => "a number",
@@ -681,11 +767,44 @@ fn table_schema<'a, 'n>(
         .map(Vec::as_slice)
         .ok_or_else(|| "Expected a table with a checked schema.".to_string())
 }
+// The attempted column can be an arbitrary source token. Display only short
+// identifier-like names, following the existing diagnostic name limit.
+pub(super) fn table_diagnostic_name(name: &str) -> &str {
+    if !name.is_empty()
+        && name.len() <= DIAGNOSTIC_NAME_LIMIT
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        name
+    } else {
+        "<name omitted>"
+    }
+}
+
 fn table_column(names: &Names<'_>, table: &str, column: &str) -> Result<Kind, String> {
     table_schema(names, table)?
         .iter()
         .find_map(|(name, kind)| (*name == column).then_some(*kind))
-        .ok_or_else(|| "This table has no such column.".to_string())
+        .ok_or_else(|| {
+            format!(
+                "Unknown table column '{}' in '{}'. Check its column declarations.",
+                table_diagnostic_name(column),
+                table_diagnostic_name(table)
+            )
+        })
+}
+
+fn table_row_number<'a>(word: &'a str, names: &Names<'_>, table: &str) -> Result<Term<'a>, String> {
+    let (row, kind) = term(word, names)?;
+    if kind != Kind::Number {
+        return Err(format!(
+            "A row position in '{}' needs a number, got {}. Row positions start at 1.",
+            table_diagnostic_name(table),
+            kind_name_with_article(kind)
+        ));
+    }
+    Ok(row)
 }
 
 fn parse_sign(word: &str) -> Result<Option<Sign>, String> {
@@ -713,7 +832,7 @@ fn parse_collection_part<'a>(
         match &parts[*pos..] {
             ["cell", column, "of", "row", row, "of", name, ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 *pos += 7;
                 return Ok(Some((
                     Expression::TableCell(name, column, Box::new(row)),
@@ -938,9 +1057,13 @@ fn parse_atom_part<'a>(
         let Some(&value) = parts.get(*pos) else {
             return Err("Add a value after 'type of', like 'type of age'.".into());
         };
-        let (_, kind) = term(value, names)?;
+        let (operand, kind) = term(value, names)?;
+        let name = match operand {
+            Term::Name(name) => Some(name),
+            Term::Literal(_) => None,
+        };
         *pos += 1;
-        Ok((Expression::TypeOf(kind), Kind::Text))
+        Ok((Expression::TypeOf(kind, name), Kind::Text))
     } else if token == "absolute"
         && parts.get(*pos..=*pos + 2) == Some(&["absolute", "value", "of"])
     {
@@ -2041,9 +2164,9 @@ fn task_call<'a>(
     }
     if parts.len() == 1 && signature.parameters.is_empty() {
         return Ok(Some(ParsedTaskCall {
-            name: task_name,
+            name: signature.call_name(task_name),
             arguments: Vec::new(),
-            return_kind: signature.return_kind,
+            return_kind: signature.call_kind(allow_procedure)?,
         }));
     }
     if parts.get(1) != Some(&"using") {
@@ -2113,9 +2236,9 @@ fn task_call<'a>(
         arguments.push(argument);
     }
     Ok(Some(ParsedTaskCall {
-        name: task_name,
+        name: signature.call_name(task_name),
         arguments,
-        return_kind: signature.return_kind,
+        return_kind: signature.call_kind(allow_procedure)?,
     }))
 }
 
@@ -2388,12 +2511,16 @@ fn parse_condition<'a>(tokens: &[&'a str], names: &Names) -> Result<Condition<'a
             if left_tokens.len() != 1 {
                 return Err("Check one value's type at a time, like 'if age is a number'.".into());
             }
-            let (_, actual_kind) = term(left_tokens[0], names)?;
+            let (operand, actual_kind) = term(left_tokens[0], names)?;
             let matches = match checked_kind {
                 Some(expected) => actual_kind == expected,
                 None => matches!(actual_kind, Kind::List(_)),
             };
-            return Ok(Condition::Static(matches));
+            let name = match operand {
+                Term::Name(name) => Some(name),
+                Term::Literal(_) => None,
+            };
+            return Ok(Condition::Static(matches, name));
         }
 
         if right_tokens.first() == Some(&"not") && right_tokens.get(1) == Some(&"between") {
@@ -2830,7 +2957,12 @@ fn is_note_line(trimmed: &str) -> bool {
 
 /// After two paths join, keep only the names that both paths set to the same
 /// kind (and, for records, the fields both paths agree on).
-fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, second: &Names<'a>) {
+fn keep_names_set_on_both_paths<'a>(
+    names: &mut Names<'a>,
+    first: &Names<'a>,
+    second: &Names<'a>,
+) -> Vec<&'a str> {
+    let mut introduced = Vec::new();
     for (&name, &kind) in &first.kinds {
         if second.get(name) == Some(&kind) {
             if kind == Kind::Table {
@@ -2839,12 +2971,16 @@ fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, se
                     second.table_columns.get(name),
                 ) && a == b
                 {
-                    names.insert(name, kind);
+                    if names.insert(name, kind).is_none() {
+                        introduced.push(name);
+                    }
                     names.table_columns.insert(name, a.clone());
                 }
                 continue;
             }
-            names.insert(name, kind);
+            if names.insert(name, kind).is_none() {
+                introduced.push(name);
+            }
             if kind == Kind::Record
                 && let (Some(first_fields), Some(second_fields)) = (
                     first.record_fields.get(name),
@@ -2862,6 +2998,8 @@ fn keep_names_set_on_both_paths<'a>(names: &mut Names<'a>, first: &Names<'a>, se
             }
         }
     }
+    introduced.sort_unstable();
+    introduced
 }
 
 type StatementParser<'a> =
@@ -3033,8 +3171,8 @@ impl<'a> Parser<'a> {
         let yes = self.block(&mut yes_names, depth + 1)?;
         let mut no_names = names.clone();
         let no = self.parse_otherwise(names, &mut no_names, depth)?;
-        keep_names_set_on_both_paths(names, &yes_names, &no_names);
-        Ok(Action::If(condition, yes, no))
+        let joined = keep_names_set_on_both_paths(names, &yes_names, &no_names);
+        Ok(Action::If(condition, yes, no, joined))
     }
 
     // The yes-body descent must not reserve stack space for the alternate branch.
@@ -3152,8 +3290,8 @@ impl<'a> Parser<'a> {
                     return Err("Add at least one step after 'otherwise', like 'show \"That did not work.\"', so a failure is never silent.".into());
                 }
                 self.close(line, "try")?;
-                keep_names_set_on_both_paths(names, &try_names, &handler_names);
-                Action::Try(body, handler)
+                let joined = keep_names_set_on_both_paths(names, &try_names, &handler_names);
+                Action::Try(body, handler, joined)
             }
             ["try", ..] => {
                 return Err("Write 'try' on its own line, with the steps to try under it.".into());
@@ -3431,8 +3569,14 @@ impl<'a> Parser<'a> {
                         "Choose a new name for this loop item; '{item_name}' is already in use."
                     ));
                 }
-                let element_kind = list_kind(list_name, names)?;
-                let item_kind = source_kind_for_element(element_kind);
+                let item_kind = match names.get(list_name) {
+                    Some(Kind::Fixed(kind @ (FixedKind::Numbers | FixedKind::Text)))
+                        if FIXED_CANDIDATE =>
+                    {
+                        kind.scalar()
+                    }
+                    _ => source_kind_for_element(list_kind(list_name, names)?),
+                };
                 let mut loop_names = names.clone();
                 define(&mut loop_names, item_name, item_kind)?;
                 self.iterating_lists.push(list_name);
@@ -3677,31 +3821,43 @@ impl<'a> Parser<'a> {
                     }
                     if end == parts.len() || (parts[end] == "," && depth == 0) {
                         if start == end || expressions.len() >= schema.len() {
-                            return Err("Supply exactly one value for each table column, separated by commas.".into());
+                            return Err(format!(
+                                "Table '{}' needs exactly {} row values, one for each column, separated by commas.",
+                                table_diagnostic_name(name),
+                                schema.len()
+                            ));
                         }
                         let (value, kind) = expression(&parts[start..end], names)?;
-                        if kind != schema[expressions.len()].1 {
-                            return Err("A row value does not match its declared column kind.".into());
+                        let (column, expected) = schema[expressions.len()];
+                        if kind != expected {
+                            return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, expected, kind)));
                         }
                         expressions.push(value);
                         start = end + 1;
                     }
                 }
                 if expressions.len() != schema.len() {
-                    return Err("Supply exactly one value for each table column.".into());
+                    return Err(format!(
+                        "Table '{}' needs exactly {} row values, one for each column; got {}.",
+                        table_diagnostic_name(name),
+                        schema.len(),
+                        expressions.len()
+                    ));
                 }
                 Ok(Action::TableAdd(name, expressions))
             }
             ["set", "cell", column, "of", "row", row, "of", name, "to", parts @ ..] => {
                 let kind = table_column(names, name, column)?;
-                let row = fixed_number(row, names)?;
+                let row = table_row_number(row, names, name)?;
                 let (value, actual) = expression(parts, names)?;
-                if actual != kind { return Err("The new value must match the table column's declared kind.".into()); }
+                if actual != kind {
+                    return Err(format!("Table '{}': {}", table_diagnostic_name(name), table::wrong_cell_kind(column, kind, actual)));
+                }
                 Ok(Action::TableUpdate(name, column, Box::new((row, value))))
             }
             ["remove", "row", row, "from", name] => {
                 table_schema(names, name)?;
-                Ok(Action::TableRemove(name, fixed_number(row, names)?))
+                Ok(Action::TableRemove(name, table_row_number(row, names, name)?))
             }
             _ => Err("Use 'add row ... to table_name', 'set cell ... of row ... of table_name to ...' or 'remove row ... from table_name'.".into()),
         }
@@ -3903,7 +4059,10 @@ impl<'a> Parser<'a> {
             // These are read-only borrowed inputs, not general container aliases.
             let (value, actual) = if matches!(
                 expected,
-                Kind::Dictionary(_) | Kind::Nested(_) | Kind::Table
+                Kind::Dictionary(_)
+                    | Kind::Nested(_)
+                    | Kind::Table
+                    | Kind::Fixed(FixedKind::Matrix)
             ) {
                 let actual = names
                     .get(word)
@@ -3927,8 +4086,13 @@ impl<'a> Parser<'a> {
         if let Some(name) = target {
             self.reject_constant(names, name)?;
             self.reject_iteration_replacement(name)?;
-            if matches!(result, Kind::Table | Kind::Dictionary(_) | Kind::Nested(_))
-                && names.contains_key(name)
+            if matches!(
+                result,
+                Kind::Table
+                    | Kind::Dictionary(_)
+                    | Kind::Nested(_)
+                    | Kind::Fixed(FixedKind::Matrix)
+            ) && names.contains_key(name)
             {
                 return Err("Choose a fresh name for this new collection.".into());
             }
@@ -3941,7 +4105,13 @@ impl<'a> Parser<'a> {
             }
             Ok(Action::Set(name, value))
         } else {
-            if matches!(result, Kind::Table | Kind::Dictionary(_) | Kind::Nested(_)) {
+            if matches!(
+                result,
+                Kind::Table
+                    | Kind::Dictionary(_)
+                    | Kind::Nested(_)
+                    | Kind::Fixed(FixedKind::Matrix)
+            ) {
                 return Err(
                     "Store this new collection in a name before reading its values.".into(),
                 );
@@ -3958,6 +4128,11 @@ impl<'a> Parser<'a> {
         names: &mut Names<'a>,
         _depth: usize,
     ) -> Result<Action<'a>, String> {
+        if let Some(why) =
+            task_position(tokens).and_then(|task| module_reference_problem(names, task))
+        {
+            return Err(why);
+        }
         let action = match tokens {
             ["do", name] => {
                 if !names.procedure_names.contains(name) {
@@ -3972,7 +4147,7 @@ impl<'a> Parser<'a> {
                     return Err(format!("Task procedure '{name}' has no checked signature."));
                 };
                 self.reject_active_list_arguments(&call.arguments)?;
-                Action::ProcedureCall(name, call.arguments)
+                Action::ProcedureCall(call.name, call.arguments)
             }
             ["do", name, "using", ..] => {
                 if !names.procedure_names.contains(name) {
@@ -3987,7 +4162,7 @@ impl<'a> Parser<'a> {
                     return Err(format!("Task procedure '{name}' has no checked signature."));
                 };
                 self.reject_active_list_arguments(&call.arguments)?;
-                Action::ProcedureCall(name, call.arguments)
+                Action::ProcedureCall(call.name, call.arguments)
             }
             ["keep", name, "to", parts @ ..] => {
                 if parts.is_empty() {
@@ -4130,6 +4305,7 @@ impl<'a> Parser<'a> {
                     ) =>
             {
                 self.reject_constant(names, name)?;
+                self.reject_iteration_mutation(name)?;
                 let Some(Kind::Fixed(kind)) = names.get(name) else {
                     unreachable!()
                 };
@@ -4332,7 +4508,7 @@ impl<'a> Parser<'a> {
                         kind_name(source_kind)
                     ));
                 }
-                if task.return_kind != source_kind {
+                if task.return_kind != Some(source_kind) {
                     return Err(format!(
                         "Task '{task_name}' must return {}, the kind held by this list.",
                         kind_name(source_kind)
@@ -4356,8 +4532,9 @@ impl<'a> Parser<'a> {
                         return Err("Only scalar lists can be mapped yet.".into());
                     }
                 };
+                let full_name = task.call_name(task_name);
                 define(names, name, Kind::List(element_kind))?;
-                Action::ListMap(name, list_name, task_name)
+                Action::ListMap(name, list_name, full_name)
             }
             ["set", name, "to", "filter", list_name, "using", task_name] => {
                 self.reject_constant(names, name)?;
@@ -4389,7 +4566,7 @@ impl<'a> Parser<'a> {
                         kind_name(source_kind)
                     ));
                 }
-                if task.return_kind != Kind::Boolean {
+                if task.return_kind != Some(Kind::Boolean) {
                     return Err(format!(
                         "Task '{task_name}' must return yes or no to filter this list."
                     ));
@@ -4412,8 +4589,9 @@ impl<'a> Parser<'a> {
                         return Err("Only scalar lists can be filtered yet.".into());
                     }
                 };
+                let full_name = task.call_name(task_name);
                 define(names, name, Kind::List(element_kind))?;
-                Action::ListFilter(name, list_name, task_name)
+                Action::ListFilter(name, list_name, full_name)
             }
             ["set", name, "to", parts @ ..]
                 if parts
@@ -4866,6 +5044,10 @@ const MAX_TASK_PARAMETERS: usize = 32;
 #[derive(Clone)]
 struct RawTask<'a> {
     line: usize,
+    /// Index of the module this task came from; entry and task files have none.
+    module: Option<usize>,
+    /// Unique across the project; the header name until modules are linked.
+    full_name: &'a str,
     header: Vec<&'a str>,
     body: Vec<(usize, Vec<&'a str>)>,
 }
@@ -4916,6 +5098,8 @@ fn split_tasks<'a>(lines: Vec<SourceLine<'a>>) -> Result<TaskSections<'a>, Sourc
         }
         tasks.push(RawTask {
             line,
+            module: None,
+            full_name: header.get(1).copied().unwrap_or_default(),
             header,
             body: lines[body_start..index].to_vec(),
         });
@@ -5013,33 +5197,50 @@ fn task_header<'a>(
     Ok((task_name, result))
 }
 
+// A block may finish normally or transfer to its enclosing loop. A return is
+// represented by neither kind of exit. Resource/data faults are handled by the
+// runtime (including the enclosing try), not by this structural analysis.
+fn block_exits(program: &Program<'_>) -> (bool, bool) {
+    let mut normal = true;
+    let mut loop_control = false;
+    for step in &program.steps {
+        if !normal {
+            break;
+        }
+        let (next_normal, next_loop_control) = match &step.action {
+            Action::GiveBack(_) => (false, false),
+            Action::Break | Action::Continue => (false, true),
+            Action::If(_, yes, no, _) | Action::Try(yes, no, _) => {
+                let (yes_normal, yes_loop) = block_exits(yes);
+                let (no_normal, no_loop) = block_exits(no);
+                (yes_normal || no_normal, yes_loop || no_loop)
+            }
+            Action::RepeatUntil(_, body) => {
+                // The body runs at least once. A body that always returns does
+                // not fall through; otherwise a condition or break may exit.
+                let (body_normal, body_loop) = block_exits(body);
+                (body_normal || body_loop, false)
+            }
+            // Other loops can execute zero times; a conservative check does
+            // not assume that a particular loop condition or range is true.
+            _ => (true, false),
+        };
+        normal = next_normal;
+        loop_control |= next_loop_control;
+    }
+    (normal, loop_control)
+}
+
+fn block_returns(program: &Program<'_>) -> bool {
+    block_exits(program) == (false, false)
+}
+
 fn task_definition<'a>(
     raw: RawTask<'a>,
     name: &'a str,
     parameters: Vec<TaskParameter<'a>>,
-    task_names: &HashSet<&'a str>,
-    procedure_names: &HashSet<&'a str>,
-    signatures: &HashMap<&'a str, TaskSignature<'a>>,
+    mut names: Names<'a>,
 ) -> Result<TaskDefinition<'a>, (usize, String)> {
-    let last_return = raw
-        .body
-        .iter()
-        .rev()
-        .find(|(_, tokens)| tokens.len() >= 2 && tokens[..2] == ["give", "back"])
-        .map(|(line, tokens)| (*line, tokens.clone()));
-    let Some((return_line, return_tokens)) = last_return else {
-        return Err((
-            raw.line,
-            "End a task with 'give back value' to return its result.".into(),
-        ));
-    };
-    if return_tokens.len() < 3 {
-        return Err((return_line, "Add a value after 'give back'.".into()));
-    }
-    let mut names = Names::new();
-    names.task_names.clone_from(task_names);
-    names.procedure_names.clone_from(procedure_names);
-    names.tasks.clone_from(signatures);
     for parameter in &parameters {
         names.insert(parameter.name, parameter.kind);
     }
@@ -5054,24 +5255,33 @@ fn task_definition<'a>(
     let body = parser
         .block(&mut names, 0)
         .map_err(|why| (parser.line, why))?;
-    parser.line = return_line;
-    let (return_value, return_kind) =
-        expression(&return_tokens[2..], &names).map_err(|why| (parser.line, why))?;
-    if matches!(return_kind, Kind::Tuple(_))
-        || parser
-            .return_kinds
-            .iter()
-            .any(|(_, kind)| matches!(kind, Kind::Tuple(_)))
-    {
-        for &(line, kind) in &parser.return_kinds {
-            if kind != return_kind {
-                return Err((
-                    line,
-                    "Every tuple task return must have the same ordered scalar kinds and arity."
-                        .into(),
-                ));
-            }
+    // Return kinds were checked in their original lexical environment while
+    // parsing each step. Do not reparse a nested return with post-block names.
+    let Some(&(return_line, return_kind)) = parser.return_kinds.last() else {
+        return Err((
+            raw.line,
+            "End a task with 'give back value' to return its result.".into(),
+        ));
+    };
+    for &(line, kind) in &parser.return_kinds {
+        if kind != return_kind {
+            let why = if matches!(kind, Kind::Tuple(_)) || matches!(return_kind, Kind::Tuple(_)) {
+                "Every tuple task return must have the same ordered scalar kinds and arity.".into()
+            } else {
+                format!(
+                    "Every task return must have the same kind; expected {}, not {}.",
+                    kind_name(return_kind),
+                    kind_name(kind)
+                )
+            };
+            return Err((line, why));
         }
+    }
+    if !block_returns(&body) {
+        return Err((
+            raw.line,
+            "Every path through a returning task must give back a value. Add a final 'give back' for any path that can finish without one.".into(),
+        ));
     }
     if !matches!(
         return_kind,
@@ -5085,7 +5295,7 @@ fn task_definition<'a>(
             | Kind::Tuple(_)
     ) {
         return Err((
-            parser.line,
+            return_line,
             "Tasks can return text, numbers, yes/no values, bounded lists or fixed tuples.".into(),
         ));
     }
@@ -5094,26 +5304,98 @@ fn task_definition<'a>(
         parameters,
         return_kind,
         body,
-        return_value,
-        return_line,
     })
 }
 
-pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
-    let error = |line: usize, why: String| format!("Line {line}: {why} No steps ran.");
+fn source_sections<'a>(
+    source: &'a str,
+    preceding_lines: usize,
+) -> Result<TaskSections<'a>, SourceError> {
     let mut lines = Vec::new();
     for (index, text) in source.trim_start_matches('\u{feff}').lines().enumerate() {
         let trimmed = text.trim();
         if trimmed.is_empty() || is_note_line(trimmed) {
             continue;
         }
-        let line = index + 1;
-        lines.push((line, words(trimmed).map_err(|why| error(line, why))?));
+        let line = preceding_lines + index + 1;
+        lines.push((line, words(trimmed).map_err(|why| (line, why))?));
     }
+    split_tasks(lines)
+}
+
+/// Tasks one file may call, by the name it writes: its own tasks by short name,
+/// and every module's tasks, its own included, as `module.task`. The entry
+/// program and its task files share one scope, and no module can see into it.
+fn visible_tasks<'a, 'r>(
+    raw_tasks: &'r [RawTask<'a>],
+    module: Option<usize>,
+) -> HashMap<&'a str, &'r RawTask<'a>> {
+    let own = raw_tasks
+        .iter()
+        .filter(|raw| raw.module == module)
+        .map(|raw| (raw.header[1], raw));
+    let modules = raw_tasks
+        .iter()
+        .filter(|raw| raw.module.is_some())
+        .map(|raw| (raw.full_name, raw));
+    own.chain(modules).collect()
+}
+
+pub(super) fn check_project<'a>(
+    source: &'a str,
+    task_sources: &[&'a str],
+    linked: Option<&'a ModuleProject<'a>>,
+) -> Result<Program<'a>, String> {
+    let error = |line: usize, why: String| format!("Line {line}: {why} No steps ran.");
     let TaskSections {
         main: main_lines,
-        tasks: raw_tasks,
-    } = split_tasks(lines).map_err(|(line, why)| error(line, why))?;
+        tasks: mut raw_tasks,
+    } = source_sections(source, 0).map_err(|(line, why)| error(line, why))?;
+    let mut preceding_lines = source.trim_start_matches('\u{feff}').lines().count();
+    let modules = linked.map_or(&[][..], ModuleProject::modules);
+    let helpers = task_sources.iter().map(|&source| (None, source)).chain(
+        modules
+            .iter()
+            .enumerate()
+            .map(|(index, module)| (Some(index), module.source)),
+    );
+    for (module, task_source) in helpers {
+        // Parse each file's boundaries independently. An unfinished task in
+        // one file must never be completed by tokens from a different file.
+        let mut sections = source_sections(task_source, preceding_lines)
+            .map_err(|(line, why)| error(line, why))?;
+        if let Some((line, _)) = sections.main.first() {
+            let place = match module {
+                Some(index) => format!("Module '{}'", modules[index].name),
+                None => "A task file".into(),
+            };
+            return Err(error(
+                *line,
+                format!(
+                    "{place} may contain only tasks and notes. Put main steps in the entry program."
+                ),
+            ));
+        }
+        if sections.tasks.len() > MAX_TASKS - raw_tasks.len() {
+            let line = sections.tasks[MAX_TASKS - raw_tasks.len()].line;
+            return Err(error(
+                line,
+                format!("A program can define at most {MAX_TASKS} tasks."),
+            ));
+        }
+        for task in &mut sections.tasks {
+            task.module = module;
+        }
+        raw_tasks.extend(sections.tasks);
+        preceding_lines += task_source.trim_start_matches('\u{feff}').lines().count();
+    }
+    if let Some(project) = linked {
+        let full_names =
+            project.full_names(raw_tasks.iter().map(|raw| (raw.module, raw.full_name)));
+        for (raw, full_name) in raw_tasks.iter_mut().zip(full_names) {
+            raw.full_name = full_name;
+        }
+    }
     let mut task_names = HashSet::new();
     for task in &raw_tasks {
         let Some(task_name) = task.header.get(1).copied() else {
@@ -5122,36 +5404,38 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
                 "Write a task like 'task double using value as number'.".into(),
             ));
         };
-        if !task_names.insert(task_name) {
+        if !task_names.insert(task.full_name) {
+            let place = match task.module {
+                Some(index) => format!(" in module '{}'", modules[index].name),
+                None => String::new(),
+            };
             return Err(error(
                 task.line,
-                format!("Task '{task_name}' is defined more than once."),
+                format!("Task '{task_name}' is defined more than once{place}."),
             ));
         }
     }
     let procedure_names: HashSet<_> = raw_tasks
         .iter()
         .filter(|raw| {
-            raw.body
-                .last()
-                .is_none_or(|(_, tokens)| tokens.len() < 3 || tokens[..2] != ["give", "back"])
+            !raw.body
+                .iter()
+                .any(|(_, tokens)| tokens.starts_with(&["give", "back"]))
         })
-        .map(|raw| raw.header[1])
+        .map(|raw| raw.full_name)
         .collect();
     let mut call_graph: HashMap<&'a str, Vec<&'a str>> = HashMap::new();
     for task in &raw_tasks {
-        let task_name = task.header[1];
+        let visible = visible_tasks(&raw_tasks, task.module);
         let mut calls = Vec::new();
         for (_, line) in &task.body {
-            if let Some(to) = line.iter().position(|word| *word == "to")
-                && let Some(&called) = line.get(to + 1)
-                && task_names.contains(called)
-                && !calls.contains(&called)
+            if let Some(called) = task_position(line).and_then(|name| visible.get(name))
+                && !calls.contains(&called.full_name)
             {
-                calls.push(called);
+                calls.push(called.full_name);
             }
         }
-        call_graph.insert(task_name, calls);
+        call_graph.insert(task.full_name, calls);
     }
 
     fn visit_task<'a>(
@@ -5186,10 +5470,14 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
     // Walk tasks in source order, not hash order, so the reported cycle is the
     // same on every run and platform.
     for task in &raw_tasks {
-        let task_name = task.header[1];
-        if let Some(cycle) = visit_task(task_name, &call_graph, &mut visiting, &mut visited) {
+        if let Some(cycle) = visit_task(task.full_name, &call_graph, &mut visiting, &mut visited) {
+            // Without modules this has always pointed at line 1.
+            let line = raw_tasks
+                .iter()
+                .find(|raw| raw.module.is_some() && raw.full_name == cycle[0])
+                .map_or(1, |raw| raw.line);
             return Err(error(
-                1,
+                line,
                 format!(
                     "Recursive task calls are not supported: {}.",
                     cycle
@@ -5205,17 +5493,31 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
     let mut signatures = HashMap::new();
     let mut parsed_headers = Vec::new();
     for raw in &raw_tasks {
-        let (name, parameters) =
-            task_header(raw, &task_names).map_err(|(line, why)| error(line, why))?;
+        let visible = visible_tasks(&raw_tasks, raw.module).into_keys().collect();
+        let (_, parameters) = task_header(raw, &visible).map_err(|(line, why)| error(line, why))?;
         signatures.insert(
-            name,
+            raw.full_name,
             TaskSignature {
+                full_name: raw.full_name,
                 parameters: parameters.clone(),
-                return_kind: Kind::Number,
+                return_kind: None,
             },
         );
-        parsed_headers.push((name, parameters));
+        parsed_headers.push((raw.full_name, parameters));
     }
+    // Each file is checked with only the names its own scope can see.
+    let scope = |module: Option<usize>, signatures: &HashMap<&'a str, TaskSignature<'a>>| {
+        let mut names = Names::new();
+        for (name, raw) in visible_tasks(&raw_tasks, module) {
+            names.task_names.insert(name);
+            if procedure_names.contains(raw.full_name) {
+                names.procedure_names.insert(name);
+            }
+            names.tasks.insert(name, signatures[raw.full_name].clone());
+        }
+        names.modules = modules.iter().map(|module| module.name).collect();
+        names
+    };
 
     // Return kinds are established from task bodies by task_definition. Rebuild
     // signatures once those definitions are available.
@@ -5225,7 +5527,7 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
     while known.len() < task_names.len() {
         let mut advanced = false;
         for raw in &raw_tasks {
-            let name = raw.header[1];
+            let name = raw.full_name;
             if !known.contains(name) && call_graph[name].iter().all(|called| known.contains(called))
             {
                 known.insert(name);
@@ -5241,51 +5543,34 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
         }
     }
     for raw in task_order {
-        if raw
-            .body
-            .last()
-            .is_none_or(|(_, tokens)| tokens.len() < 3 || tokens[..2] != ["give", "back"])
-        {
+        let name = raw.full_name;
+        if procedure_names.contains(name) {
             continue;
         }
-        let name = raw.header.get(1).copied().expect("task name checked above");
         let parameters = parsed_headers
             .iter()
             .find(|(candidate, _)| *candidate == name)
             .map(|(_, parameters)| parameters.clone())
             .expect("task header exists");
-        let task = task_definition(
-            raw,
-            name,
-            parameters,
-            &task_names,
-            &procedure_names,
-            &signatures,
-        )
-        .map_err(|(line, why)| error(line, why))?;
+        let names = scope(raw.module, &signatures);
+        let task = task_definition(raw, name, parameters, names)
+            .map_err(|(line, why)| error(line, why))?;
         signatures.insert(
             name,
             TaskSignature {
+                full_name: name,
                 parameters: task.parameters.clone(),
-                return_kind: task.return_kind,
+                return_kind: Some(task.return_kind),
             },
         );
         tasks.push(task);
     }
     let mut procedures = Vec::new();
     for raw in &raw_tasks {
-        if raw
-            .body
-            .last()
-            .is_none_or(|(_, tokens)| tokens.len() < 3 || tokens[..2] != ["give", "back"])
-        {
-            let name = raw.header[1];
-            let (_, parameters) =
-                task_header(raw, &task_names).map_err(|(line, why)| error(line, why))?;
-            let mut names = Names::new();
-            names.task_names.clone_from(&task_names);
-            names.procedure_names.clone_from(&procedure_names);
-            names.tasks.clone_from(&signatures);
+        let name = raw.full_name;
+        if procedure_names.contains(name) {
+            let mut names = scope(raw.module, &signatures);
+            let parameters = signatures[name].parameters.clone();
             for parameter in &parameters {
                 names.insert(parameter.name, parameter.kind);
             }
@@ -5307,10 +5592,7 @@ pub fn check<'a>(source: &'a str) -> Result<Program<'a>, String> {
             });
         }
     }
-    let mut names = Names::new();
-    names.task_names = task_names;
-    names.procedure_names = procedure_names;
-    names.tasks = signatures;
+    let mut names = scope(None, &signatures);
     let mut parser = Parser {
         lines: main_lines.into_iter().peekable(),
         line: 1,

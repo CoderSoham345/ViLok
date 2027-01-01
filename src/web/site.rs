@@ -326,8 +326,16 @@ fn build_homepage() -> String {
       <div class="container grid-2">
         <div>
           <h2>Current status &amp; next steps</h2>
-          <p style="color:var(--text-muted);">ViLok {VERSION} is a working terminal and browser preview with the approved 0.3 language rules. You can store text and signed whole numbers, use <code>+</code>, <code>-</code> and <code>*</code> with brackets, join values with <code>with</code>, ask questions, compare with words, combine checks with <code>and</code>/<code>or</code>, and repeat steps.</p>
-          <div class="callout">Planned features like decimals, division, file permissions, lists, and simple desktop windows are <strong>not implemented yet</strong>. See the <a href="/roadmap/">roadmap</a> for current rules and approved next steps.</div>
+          <p style="color:var(--text-muted);">ViLok {VERSION} is a working terminal and browser preview. The sections below distinguish features that are approved and implemented from proposals still under discussion.</p>
+          <div class="callout callout-ok">
+            <span class="card-meta">AVAILABLE NOW</span>
+            <p>Approved and implemented in normal builds: the core language, exact decimal arithmetic, bounded lists and records, typed tasks, iteration and list processing, text operations, structured failures, and bounded collections including arrays, matrices, dictionaries, tables, tuples, sets and queues.</p>
+          </div>
+          <div class="callout">
+            <span class="card-meta">PROPOSED / EXPERIMENTAL</span>
+            <p>Unapproved extensions include general yes/no expressions, additional type inspection and conversion rules, and other candidate language operations. Working prototypes do not necessarily represent approved language features.</p>
+          </div>
+          <p>File commands and desktop windows remain disabled. See the <a href="/roadmap/">roadmap</a> for project direction and upcoming work.</p>
         </div>
         <div class="card">
           <h3>Ready to contribute?</h3>

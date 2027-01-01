@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" role="img" aria-labelledby="title desc">
+<title id="title">Hydrostatics engineering problem: force on a vertical dam</title>
+<desc id="desc">Water is 60 metres deep. Widths at elevations 0, 10, 20, 30, 40, 50 and 60 metres above the base are 122, 130, 135, 160, 175, 190 and 200 metres. Find the resultant horizontal hydrostatic force and its elevation above the base using water density 1000 kilograms per cubic metre and gravity 9.81 metres per second squared. Drawn schematically, not to scale across panels.</desc>
+<defs>
+<style>text{font-family:system-ui,'Segoe UI',Arial,sans-serif}.title{font-size:24px;font-weight:700}.label{font-size:13px;font-weight:600;letter-spacing:1.1px}.data{font-size:14px;font-weight:600}.sub{font-size:14px}.caption{font-size:12px}</style>
+<linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#17445f"/><stop offset="1" stop-color="#102d44"/></linearGradient>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#80d9fa"/></marker>
+<marker id="arrow-back" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M10 0L0 5L10 10Z" fill="#80d9fa"/></marker>
+</defs>
+<rect x="1" y="1" width="898" height="418" rx="15" fill="#0e1925" stroke="#405865"/>
+<path d="M16 1H884" stroke="#77e6c0" stroke-width="2"/>
+<text x="26" y="35" class="label" fill="#77e6c0">CIVIL ENGINEERING / NUMERICAL INTEGRATION</text>
+<text x="26" y="64" class="title" fill="#edf5f7">How much force does the water exert on the dam?</text>
+<text x="26" y="85" class="sub" fill="#a8becd">Find the horizontal resultant and its line of action above the base.</text>
+<text x="26" y="107" class="label" fill="#aac0d0">SIDE VIEW</text><text x="461" y="107" class="label" fill="#aac0d0">WIDTH BY ELEVATION (m)</text>
+<path d="M26 116H420V340H26Z" fill="#122333" stroke="#324a58"/>
+<path d="M27 116H255V326H27Z" fill="url(#water)"/>
+<path d="M27 116H255" stroke="#7dd3fc" stroke-width="2"/>
+<path d="M255 108H281L399 326H255Z" fill="#687c83" stroke="#bdd1d4" stroke-width="2"/>
+<path d="M27 326H420" stroke="#a8aeb0" stroke-width="2"/>
+<path d="M53 120V322" stroke="#afdcef" stroke-dasharray="4 4"/>
+<text x="42" y="221" transform="rotate(-90 42 221)" text-anchor="middle" class="data" fill="#d4ebf8">Water depth 60 m</text>
+<path d="M105 308.5 H249" stroke="#80d9fa" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M130 273.5 H249" stroke="#80d9fa" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M155 238.5 H249" stroke="#80d9fa" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M180 203.5 H249" stroke="#80d9fa" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M205 168.5 H249" stroke="#80d9fa" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M230 133.5 H249" stroke="#80d9fa" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="78" y="145" class="caption" fill="#a3d7ef">Pressure increases with depth</text>
+<text x="306" y="300" class="data" fill="#eff4f3">Dam</text>
+<rect x="444" y="116" width="430" height="224" fill="#122333" stroke="#324a58"/>
+<polygon points="564.45,326 558.25,292.7 554.375,259.3 535,226 523.375,192.7 511.75,159.3 504,126 814,126 806.25,159.3 794.625,192.7 783,226 763.625,259.3 759.75,292.7 753.55,326" fill="url(#water)" stroke="#7dd3fc" stroke-width="2"/>
+<line x1="572.45" y1="326" x2="745.55" y2="326" stroke="#7dd3fc" stroke-opacity=".7" marker-start="url(#arrow-back)" marker-end="url(#arrow)"/><rect x="630" y="316" width="58" height="20" rx="4" fill="#122c40"/><text x="659" y="331" text-anchor="middle" fill="#e4f5ff" class="data">122 m</text><text x="477" y="331" text-anchor="end" class="data" fill="#c8d9e6">0</text>
+<line x1="566.25" y1="292.7" x2="751.75" y2="292.7" stroke="#7dd3fc" stroke-opacity=".7" marker-start="url(#arrow-back)" marker-end="url(#arrow)"/><rect x="630" y="282.7" width="58" height="20" rx="4" fill="#122c40"/><text x="659" y="297.7" text-anchor="middle" fill="#e4f5ff" class="data">130 m</text><text x="477" y="297.7" text-anchor="end" class="data" fill="#c8d9e6">10</text>
+<line x1="562.375" y1="259.3" x2="755.625" y2="259.3" stroke="#7dd3fc" stroke-opacity=".7" marker-start="url(#arrow-back)" marker-end="url(#arrow)"/><rect x="630" y="249.3" width="58" height="20" rx="4" fill="#122c40"/><text x="659" y="264.3" text-anchor="middle" fill="#e4f5ff" class="data">135 m</text><text x="477" y="264.3" text-anchor="end" class="data" fill="#c8d9e6">20</text>
+<line x1="543" y1="226" x2="775" y2="226" stroke="#7dd3fc" stroke-opacity=".7" marker-start="url(#arrow-back)" marker-end="url(#arrow)"/><rect x="630" y="216" width="58" height="20" rx="4" fill="#122c40"/><text x="659" y="231" text-anchor="middle" fill="#e4f5ff" class="data">160 m</text><text x="477" y="231" text-anchor="end" class="data" fill="#c8d9e6">30</text>
+<line x1="531.375" y1="192.7" x2="786.625" y2="192.7" stroke="#7dd3fc" stroke-opacity=".7" marker-start="url(#arrow-back)" marker-end="url(#arrow)"/><rect x="630" y="182.7" width="58" height="20" rx="4" fill="#122c40"/><text x="659" y="197.7" text-anchor="middle" fill="#e4f5ff" class="data">175 m</text><text x="477" y="197.7" text-anchor="end" class="data" fill="#c8d9e6">40</text>
+<line x1="519.75" y1="159.3" x2="798.25" y2="159.3" stroke="#7dd3fc" stroke-opacity=".7" marker-start="url(#arrow-back)" marker-end="url(#arrow)"/><rect x="630" y="149.3" width="58" height="20" rx="4" fill="#122c40"/><text x="659" y="164.3" text-anchor="middle" fill="#e4f5ff" class="data">190 m</text><text x="477" y="164.3" text-anchor="end" class="data" fill="#c8d9e6">50</text>
+<line x1="512" y1="126" x2="806" y2="126" stroke="#7dd3fc" stroke-opacity=".7" marker-start="url(#arrow-back)" marker-end="url(#arrow)"/><rect x="630" y="116" width="58" height="20" rx="4" fill="#122c40"/><text x="659" y="131" text-anchor="middle" fill="#e4f5ff" class="data">200 m</text><text x="477" y="131" text-anchor="end" class="data" fill="#c8d9e6">60</text>
+<path d="M26 355H874" stroke="#38505d"/>
+<text x="26" y="378" class="data" fill="#e3eef3">Water density: 1,000 kg/m³</text><text x="312" y="378" class="data" fill="#e3eef3">Gravity: 9.81 m/s²</text><text x="580" y="378" class="data" fill="#e3eef3">Sample spacing: 10 m</text>
+<text x="26" y="400" class="caption" fill="#a8becd">Idealized static pressure on a vertical face. Schematic views; vertical coordinate z is measured from the base.</text>
+</svg>

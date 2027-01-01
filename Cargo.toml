@@ -21,6 +21,11 @@ candidate-dictionaries = []
 # Approved typed table source; explicit legacy opt-out remains available.
 candidate-tables = []
 
+# Candidate: do not check retained table rows again on each insert and update, and
+# charge only for the work that is left. Changes how many steps a run can take.
+# Default-off until approved by the maintainer.
+candidate-table-costs = ["candidate-tables"]
+
 # Approved fixed heterogeneous tuple source.
 candidate-tuples = []
 # Approved scalar ordered sets; explicit compatibility opt-out remains.
@@ -29,6 +34,31 @@ candidate-sets = []
 # Approved pure static library; retain explicit no-default-features opt-out.
 candidate-library = ["candidate-dictionaries", "candidate-nested-collections", "candidate-tables"]
 
-# Candidate catalog 1.1.0 additions (math.*, stats.* and more text.*), opt-in
-# until Sajid approves them; implies the approved pure library.
+# Catalog 1.1.0 switches on eight new math, stats and text calls whenever the
+# pure library is enabled. This opt-in adds the sixteen candidate calls that repeat existing
+# wording (stats.sum, math.square_root, text.split and so on) until Sajid
+# decides on them; implies the approved pure library.
 candidate-library-extended = ["candidate-library"]
+# Exact matrix and vector library calls remain opt-in until separately approved.
+candidate-matrix-library = ["candidate-library", "candidate-fixed-collections"]
+
+# Experimental local graph analysis. Calls operate on supplied number lists
+# and typed edge tables; this source surface is not enabled by default.
+candidate-graph-library = ["candidate-library"]
+# Opt-in exact scientific and engineering helpers; candidate names stay off by default.
+candidate-numerical-helpers = ["candidate-library"]
+# Candidate bounded pattern matching (classes, find, count, extract, replace).
+# Default-off until approved by the maintainer.
+candidate-pattern-matching = ["candidate-library"]
+
+# Candidate pure offline URI and query-text utilities.
+# Default-off until approved by the maintainer.
+candidate-uri-utils = ["candidate-library"]
+
+# Candidate bounded in-memory XML-like structured markup parser.
+# Default-off until approved by the maintainer.
+candidate-markup-data = ["candidate-library"]
+
+# Unapproved prototype: host-named modules and qualified task references such as
+# `money.total`. Off by default until Sajid decides on it.
+candidate-modules = []

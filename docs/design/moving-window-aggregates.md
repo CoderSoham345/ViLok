@@ -1,6 +1,6 @@
 # Exact Moving-Window Aggregates for Numeric Lists
 
-> **Proposal only.** New syntax and standard-library names remain unapproved until recorded in [`decisions.md`](../decisions.md).
+> **Qualified library calls approved.** Catalog 1.2.0 approved `stats.sliding_sums`, `stats.moving_averages`, and `stats.cumulative_sums`; see [the executable catalog reference](library-catalog-1-2.md#statistics) for their exact inputs, final rounding and bounds. The candidate natural-language wording and separate rounding parameter below remain proposal-only, not additional approved syntax. Decisions are recorded in [`decisions.md`](../decisions.md).
 
 ## Goal
 

@@ -24,15 +24,54 @@
         <button id="checkBtn" class="btn btn-secondary" type="button" title="Check program without running (F8)">Check</button>
         <button id="runBtn" class="btn btn-primary" type="button" title="Check and run program (Ctrl+Enter)">Run</button>
         <button id="stopBtn" class="btn btn-danger" type="button" disabled title="Stop running program (Esc)">Stop</button>
+        <button id="retryBtn" class="btn btn-secondary" type="button" hidden title="Retry starting the WebAssembly worker">Retry</button>
       </div>
     </div>
 
     <div class="toolbar-right">
       <button id="themeBtn" class="btn btn-ghost" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">Theme</button>
+      <button id="shortcutsBtn" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="shortcutsPanel">Shortcuts</button>
       <button id="settingsBtn" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="settingsPanel">Settings</button>
       <a class="btn btn-ghost" href="https://github.com/sazid63/ViLok" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </header>
+
+  <div id="shortcutsPanel" class="shortcuts-panel" hidden role="region" aria-labelledby="shortcutsTitle">
+    <div class="shortcuts-header">
+      <span id="shortcutsTitle" class="shortcuts-title">Keyboard shortcuts</span>
+      <button id="shortcutsCloseBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Close keyboard shortcuts panel">Close</button>
+    </div>
+    <dl class="shortcuts-list">
+      <div class="shortcut-item">
+        <dt>Check program</dt>
+        <dd><kbd>F8</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Check and run program</dt>
+        <dd><kbd id="runShortcutKey">Ctrl+Enter</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Stop running program</dt>
+        <dd><kbd>Esc</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Find next match (Find bar)</dt>
+        <dd><kbd>Enter</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Indent line (editor)</dt>
+        <dd><kbd>Tab</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Outdent line (editor)</dt>
+        <dd><kbd>Shift+Tab</kbd></dd>
+      </div>
+      <div class="shortcut-item">
+        <dt>Auto-indent new line (editor)</dt>
+        <dd><kbd>Enter</kbd></dd>
+      </div>
+    </dl>
+  </div>
 
   <div id="settingsPanel" class="settings-panel" hidden role="region" aria-label="Playground settings">
     <div class="settings-row">
@@ -71,14 +110,16 @@
         </div>
       </div>
 
-      <div id="findBar" class="find-bar" hidden>
+      <div id="findBar" class="find-bar" role="search" aria-label="Find in code" hidden>
         <label class="sr-only" for="findInput">Find text in code</label>
         <input id="findInput" type="search" placeholder="Find in code..." autocomplete="off">
-        <button id="findNextBtn" class="btn btn-secondary btn-sm" type="button">Next</button>
-        <span id="findStatus" class="find-status" aria-live="polite"></span>
+        <button id="findPrevBtn" class="btn btn-secondary btn-sm" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">Prev</button>
+        <button id="findNextBtn" class="btn btn-secondary btn-sm" type="button" aria-label="Next match" title="Next match (Enter)">Next</button>
+        <span id="findStatus" class="find-status" role="status" aria-live="polite" aria-atomic="true"></span>
         <button id="findCloseBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Close find bar">Close</button>
       </div>
 
+      <p class="first-use-hint" aria-label="First-use instructions"><strong>Check</strong> validates syntax without running. <strong>Run</strong> executes your code and prints results in <strong>Output</strong>.</p>
       <div class="editor-shell">
         <div id="gutter" class="gutter" aria-hidden="true"></div>
         <div class="editor-stage">
@@ -98,7 +139,7 @@
 
       <div class="pane-footer">
         <span id="cursorStatus">Ln 1, Col 1</span>
-        <span id="engineStatus" class="status-badge" aria-live="polite">Loading WebAssembly…</span>
+        <span id="engineStatus" class="status-badge">Loading WebAssembly…</span>
       </div>
     </section>
 
@@ -110,7 +151,6 @@
       aria-label="Resize editor and output panes"
       aria-valuemin="340"
       aria-valuemax="1200"
-      aria-valuenow="50"
       tabindex="0"
       title="Drag or use Left/Right arrows to resize (Enter or 0 to reset)"
     ></div>
@@ -119,6 +159,7 @@
       <div class="pane-header">
         <span class="pane-title">Output</span>
         <div class="pane-actions">
+          <button id="wrapOutputBtn" class="btn btn-ghost btn-sm" type="button" aria-pressed="true" aria-controls="terminal" title="Toggle wrapping for long output lines">Wrap: On</button>
           <button id="copyOutputBtn" class="btn btn-ghost btn-sm" type="button">Copy</button>
           <button id="clearOutputBtn" class="btn btn-ghost btn-sm" type="button">Clear</button>
         </div>
@@ -129,7 +170,7 @@
       <div class="input-panel">
         <div class="input-header">
           <label for="inputLines">Input lines (one answer per line for <code>ask</code>)</label>
-          <span class="input-hint">Passed upfront to WebAssembly</span>
+          <span class="input-hint">Enter one answer per line (not saved)</span>
         </div>
         <textarea
           id="inputLines"
@@ -149,7 +190,6 @@
       aria-label="Resize output and resources panes"
       aria-valuemin="280"
       aria-valuemax="1200"
-      aria-valuenow="50"
       tabindex="0"
       title="Drag or use Left/Right arrows to resize (Enter or 0 to reset)"
     ></div>

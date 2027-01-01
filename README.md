@@ -12,7 +12,64 @@ ViLok is a programming language for people who want to read what their code does
 
 [![Windows, macOS and Linux CI](https://github.com/sazid63/ViLok/actions/workflows/check.yml/badge.svg)](https://github.com/sazid63/ViLok/actions/workflows/check.yml)
 
-**Source preview.** The terminal interpreter is written in Rust. The local browser playground uses the same engine compiled to WebAssembly. There is no published release yet; the package version is still `0.2.0`. You can build it from source on Windows, macOS or Linux.
+**Current state (January 2027): source preview, package `0.2.0`.** ViLok is now capable of building useful offline applications, with a Rust interpreter and the same engine running in the browser through WebAssembly. There is no published release yet. Build from source on Windows, macOS or Linux.
+
+## Engineering showcase: hydrostatic force on a dam
+
+A 60 m deep reservoir acts on a vertical dam face whose width changes with elevation. Find the total horizontal force and the height of its line of action above the base. The cross-section has seven measured widths, spaced 10 m apart.
+
+<p align="center">
+  <img src="docs/art/hydrostatic-dam.svg" width="900" alt="Original diagram of a 60 m deep reservoir and dam. Widths from base to surface: 122, 130, 135, 160, 175, 190 and 200 metres. Water density 1000 kg/m³; gravity 9.81 m/s².">
+</p>
+
+The program integrates the hydrostatic load per unit elevation, `ρ g w(z) (D − z)`, and its moment about the base, using composite Simpson's 1/3 rule. Dividing the integrated moment by the force gives the line of action. It uses ordinary ViLok arithmetic, indexed lists, bounded iteration and rounding, with no external libraries.
+
+```text
+note Estimate hydrostatic force on a vertical dam face.
+note Six equal intervals; composite Simpson's 1/3 rule.
+set density to 1000
+set gravity to 9.81
+set depth to 60
+set h to 10
+set widths to list of 122, 130, 135, 160, 175, 190, 200
+set weights to list of 1, 4, 2, 4, 2, 4, 1
+set force_sum to 0
+set moment_sum to 0
+
+repeat each i from 1 to 7
+    set z to (i - 1) * h
+    set w to item i of widths
+    set c to item i of weights
+    set load to density * gravity * w * (depth - z)
+    set force_sum to force_sum + (c * load)
+    set moment_sum to moment_sum + (c * load * z)
+end repeat
+
+set force to (force_sum * h) / 3
+set moment to (moment_sum * h) / 3
+set line_of_action to moment / force
+show "Force (N):" with force
+show "Moment about base (N m):" with moment
+set height to round line_of_action to 2 places
+show "Line of action above base (m):" with height
+```
+
+Run the [complete program](examples/apps/hydrostatic-dam.vilok):
+
+```sh
+cargo run --locked -- check examples/apps/hydrostatic-dam.vilok
+cargo run --locked -- run examples/apps/hydrostatic-dam.vilok
+```
+
+**Verified terminal output:**
+
+```text
+Force (N): 2547984000
+Moment about base (N m): 55982400000
+Line of action above base (m): 21.97
+```
+
+The estimated force is **2.548 GN**, acting **21.97 m above the base**. This is a numerical exercise using the supplied measurements, not a structural dam design or stability assessment.
 
 ## Run your first program
 
@@ -24,18 +81,18 @@ cd ViLok
 cargo run -- demo
 ```
 
-The demo is an interactive quiz. To check and run a file instead, try the [decimal example](examples/decimal.vilok):
+The demo is an interactive quiz. For a more substantial program, try the [seven-day water meter report](examples/apps/water-meter-report.vilok). It validates cumulative readings, stores daily consumption in a typed table, tracks peaks and calculates weekly statistics with exact decimals.
 
 ```sh
-cargo run -- check examples/decimal.vilok
-cargo run -- run examples/decimal.vilok
+cargo run --locked -- check examples/apps/water-meter-report.vilok
+cargo run --locked -- run examples/apps/water-meter-report.vilok
 ```
 
 <p align="center">
-  <img src="docs/art/decimal-trace.svg" width="820" alt="In decimal.vilok, a price of 19.99 times three prints Total: 59.97. Dividing by three prints Average: 19.99.">
+  <img src="docs/art/water-meter-showcase.svg" width="900" alt="Selected source lines and actual terminal results from the ViLok water meter report: typed tables, bounded iteration, conditional branches, task calls, and exact statistics.">
 </p>
 
-Try changing the price from `19.99` to `0.10` and run it again. The total is now `0.3`: ViLok calculates in base ten rather than approximating the price in binary floating point.
+Try the [documented input and output](examples/apps/README.md#water-meter-report), or explore the full [expense tracker](examples/apps/expense-tracker.vilok), [inventory manager](examples/apps/inventory-manager.vilok), and [parcel dispatch planner](examples/apps/parcel-dispatch-planner.vilok). These are ordinary ViLok CLI programs, not native desktop executables.
 
 ### Write one yourself
 
@@ -64,7 +121,17 @@ For a program with two paths, run [discount.vilok](examples/discount.vilok). Ent
 
 Names use lowercase letters and underscores. A `note` line is for the reader; ViLok skips it. The [one-page guide](docs/guide.md) covers comparisons, arithmetic, brackets and lists. The [specification](docs/specification.md) gives the exact grammar.
 
-**On main, but experimental:** records, list iteration, yes/no values, optional scalar annotations, numeric helpers, repeat-count expressions and tasks with return values. Their presence in the interpreter doesn't make the wording final. See the [language decisions](docs/decisions.md) and [open design questions](docs/design/decisions-needed.md) before relying on these forms.
+### Current feature status
+
+| Scope | What works |
+| --- | --- |
+| **Approved in normal builds** | Typed tasks, fixed records, list iteration and ranges, conditional loops, catchable data failures, exact decimals and explicit BigDecimal conversion. |
+| **Collections** | Typed dictionaries and tables, fixed arrays and matrices, immutable nested values, tuples, ordered scalar sets, FIFO and priority queues; checked matrix arithmetic. |
+| **Pure standard library** | Bounded Unicode text, typed JSON and CSV, units, math and exact statistics, including weighted means and moving-window results. |
+| **Applications and tooling** | Runnable offline CLI apps, Rust/WASM playground, diagnostics, editor highlighting and contributor examples. |
+| **Experimental / opt-in** | Named modules, additional matrix and numerical helpers, local graph analysis, patterns, URI and markup utilities; public syntax and APIs are not settled. The browser GUI preview hosts calculator, greeter and unit converter scenes, but ordinary ViLok files cannot open native windows. |
+
+For the precise boundary between supported commands and candidate prototypes, see the [feature inventory](docs/feature-inventory.md), [language decisions](docs/decisions.md), and [GUI preview](docs/design/gui-framework-preview.md). The project is actively developing toward a broader general-purpose language, not yet a stable 1.0 release.
 
 ## What a program can touch
 

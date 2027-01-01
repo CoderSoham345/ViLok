@@ -1,0 +1,28 @@
+note Catalog 1.1.0: the eight new library calls, on in every build with the pure library enabled.
+note Run with: cargo run -- run docs/design/library-approved-extra.vilok
+set price to -18.75
+set whole_part to library math.truncate using price
+show whole_part
+set ways to library math.factorial using 5
+show ways
+set hands to library math.combinations using 52, 5
+show hands
+set podium to library math.permutations using 8, 3
+show podium
+
+set sizes to list of 2, 3, 4
+set volume to library stats.product using sizes
+show volume
+set scores to list of 2, 4, 4, 4, 5, 5, 7, 9
+set spread to library stats.variance using scores
+show spread
+set sample_spread to library stats.sample_variance using scores
+show sample_spread
+
+set flipped to library text.reverse using "stressed"
+show flipped
+try
+    set too_big to library math.factorial using 21
+otherwise
+    show "factorial too large"
+end try

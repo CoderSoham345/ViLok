@@ -1,0 +1,21 @@
+note Candidate example: offline URI and query-text utilities (requires --features candidate-uri-utils)
+set keys to list of "tag", "q", "tag"
+set vals to list of "vilok", "café tea", "safe"
+set query to library uri.build_query using keys, vals
+show query
+set built to library uri.build using "https", "example.invalid", "/search", query, "results"
+show built
+show library uri.scheme using built
+show library uri.authority using built
+show library uri.path using built
+show library uri.fragment using built
+set parsed_keys to library uri.parse_query_keys using query
+set parsed_vals to library uri.parse_query_values using query
+show item 2 of parsed_keys
+show item 2 of parsed_vals
+show item 3 of parsed_keys
+try
+    set bad to library uri.percent_decode using "%ZZ"
+otherwise
+    show "invalid encoding caught"
+end try

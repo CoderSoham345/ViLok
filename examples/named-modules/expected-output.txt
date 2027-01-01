@@ -1,0 +1,6 @@
+Item: 11.25
+Item: 7.2
+Item: 4.05
+Goods: 22.5
+Shipping: 6.5
+To pay: 29

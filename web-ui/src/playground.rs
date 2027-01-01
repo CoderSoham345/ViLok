@@ -4,7 +4,7 @@ use crate::ingress;
 use std::{cell::RefCell, collections::BTreeSet};
 use vilok::web::{
     content::{self, Example, Lesson},
-    highlight,
+    find, highlight,
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use web_sys::*;
@@ -59,12 +59,31 @@ impl Drop for WorkerHandle {
         self.worker.terminate();
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkerState {
+    Loading,
+    Ready,
+    Running,
+    Stopped,
+    Error,
+}
+impl WorkerState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Loading => "loading",
+            Self::Ready => "ready",
+            Self::Running => "running",
+            Self::Stopped => "stopped",
+            Self::Error => "error",
+        }
+    }
+}
 struct State {
     worker: Option<WorkerHandle>,
     generation: u32,
     request: u32,
     active: Option<u32>,
-    ready: bool,
+    worker_state: WorkerState,
     current: Program,
     dirty: bool,
     error_line: Option<usize>,
@@ -79,7 +98,7 @@ impl State {
             generation: 0,
             request: 0,
             active: None,
-            ready: false,
+            worker_state: WorkerState::Loading,
             current: Program::Example(&content::EXAMPLES[0]),
             dirty: false,
             error_line: None,
@@ -93,11 +112,13 @@ thread_local! {static STATE:RefCell<State>=RefCell::new(State::new());}
 fn current() -> Program {
     STATE.with(|s| s.borrow().current)
 }
-fn set_status(t: &str, err: bool) {
+fn set_status(t: &str, state: WorkerState) {
     text("engineStatus", t);
-    let _ = get("engineStatus").style().set_property(
+    let el = get("engineStatus");
+    attr(&el, "data-state", state.as_str());
+    let _ = el.style().set_property(
         "color",
-        if err {
+        if state == WorkerState::Error {
             "var(--danger)"
         } else {
             "var(--accent)"
@@ -105,32 +126,45 @@ fn set_status(t: &str, err: bool) {
     );
 }
 fn update_controls() {
-    let (running, ready) = STATE.with(|s| {
-        let s = s.borrow();
-        (s.active.is_some(), s.ready)
-    });
-    button("checkBtn").set_disabled(running || !ready);
-    button("runBtn").set_disabled(running || !ready);
+    let state = STATE.with(|s| s.borrow().worker_state);
+    let ready = state == WorkerState::Ready;
+    let running = state == WorkerState::Running;
+    let error = state == WorkerState::Error;
+    // A natively disabled button loses keyboard focus, so while running use aria-disabled.
+    for id in ["checkBtn", "runBtn"] {
+        let btn = button(id);
+        btn.set_disabled(!ready && !running);
+        attr(&btn, "aria-disabled", if ready { "false" } else { "true" });
+    }
     button("stopBtn").set_disabled(!running);
+    let retry = button("retryBtn");
+    retry.set_hidden(!error);
+    retry.set_disabled(!error);
 }
 fn spawn_worker() {
     let generation = STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.worker.take();
         s.generation = s.generation.wrapping_add(1);
-        s.ready = false;
+        s.worker_state = WorkerState::Loading;
         s.active = None;
         s.generation
     });
     update_controls();
-    set_status("Loading WebAssembly.", false);
+    set_status("Loading WebAssembly…", WorkerState::Loading);
     let opts = WorkerOptions::new();
     opts.set_type(WorkerType::Module);
     let worker = match Worker::new_with_options("./src/ui-worker.js", &opts) {
         Ok(w) => w,
         Err(_) => {
-            set_status("Engine error", true);
-            term("term-error", "Could not start WebAssembly worker.", None);
+            STATE.with(|s| s.borrow_mut().worker_state = WorkerState::Error);
+            update_controls();
+            set_status("Worker error — click Retry", WorkerState::Error);
+            term(
+                "term-error",
+                "Could not start WebAssembly worker. Click Retry to try again.",
+                None,
+            );
             return;
         }
     };
@@ -147,13 +181,13 @@ fn spawn_worker() {
         STATE.with(|s| {
             let mut s = s.borrow_mut();
             s.active = None;
-            s.ready = false;
+            s.worker_state = WorkerState::Error;
         });
         update_controls();
-        set_status("Engine error", true);
+        set_status("Worker error — click Retry", WorkerState::Error);
         term(
             "term-error",
-            &format!("Worker error: {}", e.message()),
+            &format!("Worker error: {} Click Retry to restart.", e.message()),
             None,
         );
     });
@@ -172,15 +206,20 @@ fn handle_message(data: JsValue) {
     let ok = boolean(&data, "ok");
     let msg = string(&data, "message");
     if action == "init" {
-        STATE.with(|s| s.borrow_mut().ready = ok);
+        let next_state = if ok {
+            WorkerState::Ready
+        } else {
+            WorkerState::Error
+        };
+        STATE.with(|s| s.borrow_mut().worker_state = next_state);
         update_controls();
         set_status(
             if ok {
                 "Rust/WASM ready"
             } else {
-                "WASM failed to load"
+                "WASM failed to load — click Retry"
             },
-            !ok,
+            next_state,
         );
         if !ok {
             term("term-error", &msg, None);
@@ -191,8 +230,13 @@ fn handle_message(data: JsValue) {
     if id.is_none() || id != STATE.with(|s| s.borrow().active) {
         return;
     }
-    STATE.with(|s| s.borrow_mut().active = None);
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.active = None;
+        s.worker_state = WorkerState::Ready;
+    });
     update_controls();
+    set_status("Rust/WASM ready", WorkerState::Ready);
     let output = string(&data, "output");
     if action == "run" && !output.is_empty() {
         term(
@@ -255,12 +299,13 @@ fn clear_output() {
 fn run_action(action: &str) {
     let request = STATE.with(|s| {
         let mut s = s.borrow_mut();
-        if !s.ready || s.active.is_some() {
+        if s.worker_state != WorkerState::Ready || s.active.is_some() {
             return None;
         }
         s.request = s.request.wrapping_add(1);
         let id = s.request;
         s.active = Some(id);
+        s.worker_state = WorkerState::Running;
         Some(id)
     });
     let Some(id) = request else {
@@ -276,15 +321,28 @@ fn run_action(action: &str) {
     let (source, input) = match source_result.and_then(|s| input_result.map(|i| (s, i))) {
         Ok(v) => v,
         Err(message) => {
-            STATE.with(|s| s.borrow_mut().active = None);
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.active = None;
+                s.worker_state = WorkerState::Ready;
+            });
             clear_output();
             update_controls();
+            set_status("Rust/WASM ready", WorkerState::Ready);
             term("term-error", message, None);
             return;
         }
     };
     clear_output();
     update_controls();
+    set_status(
+        if action == "check" {
+            "Checking…"
+        } else {
+            "Running…"
+        },
+        WorkerState::Running,
+    );
     if action == "run" && !input.trim().is_empty() {
         term("term-input", &format!("Input lines:\n{input}"), None);
     }
@@ -309,9 +367,18 @@ fn run_action(action: &str) {
             .is_some_and(|w| w.worker.post_message(&data).is_ok())
     });
     if !posted {
-        STATE.with(|s| s.borrow_mut().active = None);
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            s.active = None;
+            s.worker_state = WorkerState::Error;
+        });
         update_controls();
-        term("term-error", "Could not send program to worker.", None);
+        set_status("Worker error — click Retry", WorkerState::Error);
+        term(
+            "term-error",
+            "Could not send program to worker. Click Retry to restart.",
+            None,
+        );
     }
     if window()
         .match_media("(max-width: 960px)")
@@ -326,6 +393,8 @@ fn stop() {
     if STATE.with(|s| s.borrow().active.is_none()) {
         return;
     }
+    STATE.with(|s| s.borrow_mut().worker_state = WorkerState::Stopped);
+    set_status("Stopped — restarting worker…", WorkerState::Stopped);
     spawn_worker();
     term(
         "term-status",
@@ -455,8 +524,8 @@ fn load(program: Program, force: bool) -> bool {
         s.current = program;
         s.dirty = false;
         s.error_line = None;
-        s.find = None;
     });
+    reset_find();
     textarea("codeEditor").set_value(program.code());
     textarea("inputLines").set_value(program.input());
     if let Program::Example(e) = program {
@@ -649,62 +718,34 @@ fn render_ai() {
     append(&tips, &list);
     append(&panel, &tips);
 }
-fn find_next() {
+fn reset_find() {
+    STATE.with(|s| s.borrow_mut().find = None);
+    text("findStatus", "");
+}
+fn find_navigate(direction: find::Direction) {
     let q = input("findInput").value();
     if q.is_empty() {
-        text("findStatus", "");
+        reset_find();
         return;
     }
     let ta = textarea("codeEditor");
     let val = ta.value();
-    // Compare per character, keeping selection offsets in original UTF-16 units.
-    let needle = q.to_lowercase();
-    let mut utf16_offset = 0;
-    let offsets = val
-        .char_indices()
-        .map(|(i, ch)| {
-            let at = utf16_offset;
-            utf16_offset += ch.len_utf16() as u32;
-            (i, at)
-        })
-        .collect::<Vec<_>>();
-    let start = STATE.with(|s| s.borrow().find.map_or(0, |n| n.saturating_add(1)));
-    let mut candidates = offsets
-        .iter()
-        .filter(|(_, units)| *units >= start)
-        .chain(offsets.iter().filter(|(_, units)| *units < start));
-    let found = candidates.find_map(|&(i, units)| {
-        let mut lowered = String::new();
-        let mut end = i;
-        for (off, ch) in val[i..].char_indices() {
-            lowered.extend(ch.to_lowercase());
-            end = i + off + ch.len_utf8();
-            if lowered.len() >= needle.len() {
-                break;
-            }
-        }
-        (lowered == needle).then_some((i, units, utf16_len(&val[..end])))
-    });
-    if let Some((i, start, end)) = found {
-        STATE.with(|s| s.borrow_mut().find = Some(start));
-        let _ = ta.focus();
-        let _ = ta.set_selection_range(start, end);
-        text(
-            "findStatus",
-            &format!("Line {}", val[..i].split('\n').count()),
-        );
-        render_editor();
-    } else {
+    let matches = find::matches(&val, &q);
+    let current = STATE.with(|s| s.borrow().find);
+    let Some(selection) = find::navigate(&matches, current, direction) else {
         STATE.with(|s| s.borrow_mut().find = None);
-        text("findStatus", "Not found");
-    }
+        text("findStatus", find::NO_MATCHES);
+        return;
+    };
+    STATE.with(|s| s.borrow_mut().find = Some(selection.start));
+    let _ = ta.focus();
+    let _ = ta.set_selection_range(selection.start, selection.end);
+    text("findStatus", &selection.label());
+    render_editor();
 }
 fn mark_dirty() {
-    STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        s.dirty = true;
-        s.find = None;
-    });
+    STATE.with(|s| s.borrow_mut().dirty = true);
+    reset_find();
     save_draft();
     render_editor();
 }
@@ -761,10 +802,52 @@ fn editor_key(e: KeyboardEvent) {
         _ => {}
     }
 }
+fn is_mac_platform() -> bool {
+    let navigator = window().navigator();
+    let platform = navigator
+        .platform()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let ua = navigator
+        .user_agent()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    platform.contains("mac") || ua.contains("macintosh") || ua.contains("mac os x")
+}
+fn set_shortcuts_open(open: bool, restore_focus: bool) {
+    let panel = get("shortcutsPanel");
+    let btn = get("shortcutsBtn");
+    panel.set_hidden(!open);
+    attr(&btn, "aria-expanded", if open { "true" } else { "false" });
+    if open {
+        let _ = get("shortcutsCloseBtn").focus();
+    } else if restore_focus {
+        let _ = btn.focus();
+    }
+}
 fn wire() {
+    let run_shortcut = if is_mac_platform() {
+        "Cmd+Enter"
+    } else {
+        "Ctrl+Enter"
+    };
+    text("runShortcutKey", run_shortcut);
+    attr(
+        &get("runBtn"),
+        "title",
+        &format!("Check and run program ({run_shortcut})"),
+    );
+    event_id("shortcutsBtn", "click", |_| {
+        let open = get("shortcutsPanel").hidden();
+        set_shortcuts_open(open, true);
+    });
+    event_id("shortcutsCloseBtn", "click", |_| {
+        set_shortcuts_open(false, true)
+    });
     event_id("checkBtn", "click", |_| run_action("check"));
     event_id("runBtn", "click", |_| run_action("run"));
     event_id("stopBtn", "click", |_| stop());
+    event_id("retryBtn", "click", |_| spawn_worker());
     event_id("exampleSelect", "change", |_| {
         let id = select("exampleSelect").value();
         if !content::EXAMPLES
@@ -819,15 +902,23 @@ fn wire() {
         get("findBar").set_hidden(true);
         attr(&get("findBtn"), "aria-expanded", "false");
     });
-    event_id("findNextBtn", "click", |_| find_next());
-    event_id("findInput", "input", |_| {
-        STATE.with(|s| s.borrow_mut().find = None)
+    event_id("findPrevBtn", "click", |_| {
+        find_navigate(find::Direction::Previous)
     });
+    event_id("findNextBtn", "click", |_| {
+        find_navigate(find::Direction::Next)
+    });
+    event_id("findInput", "input", |_| reset_find());
     event_id("findInput", "keydown", |e| {
         let k: KeyboardEvent = e.unchecked_into();
         if k.key() == "Enter" {
             k.prevent_default();
-            find_next();
+            let direction = if k.shift_key() {
+                find::Direction::Previous
+            } else {
+                find::Direction::Next
+            };
+            find_navigate(direction);
         }
     });
     event_id("copyCodeBtn", "click", |_| {
@@ -859,11 +950,19 @@ fn wire() {
                 let mut s = s.borrow_mut();
                 s.error_line = None;
                 s.dirty = false;
-                s.find = None;
             });
+            reset_find();
             save_draft();
             render_editor();
         }
+    });
+    event_id("wrapOutputBtn", "click", |_| {
+        let btn = get("wrapOutputBtn");
+        let terminal = get("terminal");
+        let wrap = btn.get_attribute("aria-pressed").as_deref() != Some("true");
+        toggle(&terminal, "no-wrap", !wrap);
+        attr(&btn, "aria-pressed", if wrap { "true" } else { "false" });
+        btn.set_text_content(Some(if wrap { "Wrap: On" } else { "Wrap: Off" }));
     });
     event_id("copyOutputBtn", "click", |_| {
         copy(STATE.with(|s| s.borrow().history.join("\n")), |ok| {
@@ -956,9 +1055,14 @@ fn wire() {
         } else if k.key() == "F8" {
             k.prevent_default();
             run_action("check");
-        } else if k.key() == "Escape" && STATE.with(|s| s.borrow().active.is_some()) {
-            k.prevent_default();
-            stop();
+        } else if k.key() == "Escape" {
+            if STATE.with(|s| s.borrow().active.is_some()) {
+                k.prevent_default();
+                stop();
+            } else if !get("shortcutsPanel").hidden() {
+                k.prevent_default();
+                set_shortcuts_open(false, true);
+            }
         }
     });
 }
@@ -1128,6 +1232,10 @@ fn apply_pane_widths(widths: PaneWidths) {
             &format!("{:.0}px", widths.resources),
         );
     }
+    update_separator_values(widths);
+}
+
+fn update_separator_values(widths: PaneWidths) {
     let eo_max = (widths.editor + widths.output - MIN_OUTPUT_PX).max(MIN_EDITOR_PX);
     let eo = get("resizeEditorOutput");
     attr(&eo, "aria-valuemin", &format!("{MIN_EDITOR_PX:.0}"));
@@ -1150,17 +1258,7 @@ fn reset_pane_widths() {
         let _ = style.remove_property("--pane-resources-col");
     }
     if let Some(widths) = current_pane_widths() {
-        let eo_max = (widths.editor + widths.output - MIN_OUTPUT_PX).max(MIN_EDITOR_PX);
-        let eo = get("resizeEditorOutput");
-        attr(&eo, "aria-valuemin", &format!("{MIN_EDITOR_PX:.0}"));
-        attr(&eo, "aria-valuemax", &format!("{eo_max:.0}"));
-        attr(&eo, "aria-valuenow", &format!("{:.0}", widths.editor));
-
-        let or_max = (widths.output + widths.resources - MIN_RESOURCES_PX).max(MIN_OUTPUT_PX);
-        let or = get("resizeOutputResources");
-        attr(&or, "aria-valuemin", &format!("{MIN_OUTPUT_PX:.0}"));
-        attr(&or, "aria-valuemax", &format!("{or_max:.0}"));
-        attr(&or, "aria-valuenow", &format!("{:.0}", widths.output));
+        update_separator_values(widths);
     }
 }
 
@@ -1245,6 +1343,11 @@ fn wire_resizers() {
                 .remove_1("dragging");
         }
     };
+    reset_pane_widths();
+    event(&window(), "resize", move |e| {
+        end_drag(e);
+        reset_pane_widths();
+    });
     event(&document(), "pointerup", end_drag);
     event(&document(), "pointercancel", end_drag);
 }

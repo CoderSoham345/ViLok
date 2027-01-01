@@ -260,3 +260,45 @@ These are Claude's observations, not Sajid's decisions.
   explicit `--no-default-features` opt-out. No package version, host permission,
   dependency or JavaScript changes.
 - See [approved function catalog and example](design/pure-library-source.md).
+
+## Library catalog 1.1.0: new-meaning calls on, repeats held back
+
+- Date: 2026-12-31
+- Decision: Sajid asked for the library extension from #294 to be switched on
+  without repeating wording the core already has. Catalog 1.1.0 turns on eight
+  calls in every build with the pure library enabled (`--no-default-features`
+  still opts out): `math.truncate`,
+  `math.factorial`, `math.combinations`, `math.permutations`, `stats.product`,
+  `stats.variance`, `stats.sample_variance` and `text.reverse`.
+- Held back: the sixteen calls listed under "Same meaning as existing wording"
+  in [the extension doc](design/library-extension.md) stay behind
+  `candidate-library-extended` until Sajid decides on each.
+- Note: `text.reverse` shares the word `reverse` with the list form
+  `reverse scores`, but it works on text, which the list form cannot.
+- See [runnable example](design/library-approved-extra.vilok).
+
+## Library catalog 1.2.0: thirteen additional new-meaning calls
+
+- Date: 2027-01-01 (Bangladesh local time).
+- Decision: Sajid approved merging [PR #355](https://github.com/sazid63/ViLok/pull/355).
+  Catalog 1.2.0 extends the approved closed catalog with exactly thirteen calls:
+  - Text: `text.trim_start`, `text.trim_end`, `text.remove_prefix`,
+    `text.remove_suffix`, `text.find_last`, `text.is_number`.
+  - Statistics: `stats.standard_deviation`, `stats.sample_standard_deviation`,
+    `stats.weighted_mean`, `stats.cumulative_sums`, `stats.sliding_sums`,
+    `stats.moving_averages`.
+  - Math: `math.percent_change`.
+- Semantics: the approved literal qualified call form, checked arity and kinds,
+  exact wide numeric intermediates and existing rounding rules, one-based Unicode
+  scalar positions, bounded data and work. Domain errors remain catchable;
+  resource exhaustion stops the run. See the [1.2.0 reference and runnable
+  example](design/library-catalog-1-2.md).
+- Compatibility: every build with the pure library enabled (`candidate-library`)
+  exposes these thirteen and the approved earlier calls. Explicit
+  `--no-default-features` remains an opt-out. The sixteen aliases listed in
+  [the earlier extension](design/library-extension.md#same-meaning-as-existing-wording)
+  retain their opt-in `candidate-library-extended` requirement and are not approved;
+  the opt-in build names its catalog `1.2.0-candidate`.
+- What was ruled out: no approval of other proposed functions, spellings or
+  natural-language aliases; no changes to the package version, dependencies,
+  runtime registration, resource policy or host permissions.

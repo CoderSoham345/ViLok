@@ -1,0 +1,579 @@
+note Inventory manager: track items with stable IDs, adjust stock, search, sort,
+note view summary metrics in a typed record, and save/restore via validated CSV text.
+note Works offline in memory only: no filesystem, storage, or network access.
+
+keep max_items to 50
+keep max_id_limit to 1000000000
+keep max_qty_limit to 1000000
+keep max_price_limit to 1000000
+
+set stock to table
+    column id as number
+    column sku as text
+    column name as text
+    column category as text
+    column quantity as number
+    column price as number
+    column reorder as number
+end table
+
+set schema to table
+    column id as number
+    column sku as text
+    column name as text
+    column category as text
+    column quantity as number
+    column price as number
+    column reorder as number
+end table
+
+set state to record
+    next_id: 1
+    item_count: 0
+    total_units: 0
+    total_value: 0
+    low_stock_count: 0
+end record
+
+set done to no
+
+show "INVENTORY MANAGER"
+repeat until done is yes
+    show ""
+    show "1 Add item"
+    show "2 List / Sort inventory"
+    show "3 Search inventory"
+    show "4 Adjust stock (restock or sell)"
+    show "5 Remove item"
+    show "6 Summary report"
+    show "7 Export CSV"
+    show "8 Restore CSV"
+    show "9 Finish"
+    show "Choose 1 to 9:"
+    ask for a number as choice
+    set known to no
+    set count to rows of stock
+
+    if choice is 1
+        set known to yes
+        if count is max_items
+            show "Inventory is full at 50 items. Remove one first."
+        otherwise
+            if next_id of state is more than max_id_limit
+                show "Cannot add item: stable ID capacity exhausted."
+            otherwise
+            show "SKU (1 to 20 chars, unique):"
+            ask for text as sku
+            set sku to trimmed sku
+            if sku is "" or length of sku is more than 20
+                show "Invalid SKU: enter 1 to 20 characters. Nothing added."
+            otherwise
+                set sku_taken to no
+                set low_sku to lowercase of sku
+                if count is more than 0
+                    repeat each row_idx from 1 to count
+                        if lowercase of (cell sku of row row_idx of stock) is low_sku
+                            set sku_taken to yes
+                        end if
+                    end repeat
+                end if
+                if sku_taken is yes
+                    show "SKU already exists:" with sku
+                    show "Nothing added."
+                otherwise
+                    show "Item name (1 to 40 chars):"
+                    ask for text as item_name
+                    set item_name to trimmed item_name
+                    if item_name is "" or length of item_name is more than 40
+                        show "Invalid name: enter 1 to 40 characters. Nothing added."
+                    otherwise
+                        show "Category (press Enter for general):"
+                        ask for text as category
+                        set category to tidy_category using category
+                        if length of category is more than 20
+                            show "Invalid category: up to 20 characters. Nothing added."
+                        otherwise
+                            show "Starting quantity (whole number 0 to 1000000):"
+                            ask for a number as qty
+                            if qty is less than 0 or qty is more than max_qty_limit or round qty to 0 places is not qty
+                                show "Quantity must be a whole number from 0 to 1000000. Nothing added."
+                            otherwise
+                                show "Unit price (0 to 1000000):"
+                                ask for a number as unit_price
+                                if unit_price is less than 0 or unit_price is more than max_price_limit
+                                    show "Price must be between 0 and 1000000. Nothing added."
+                                otherwise
+                                    show "Reorder level (whole number 0 to 1000000):"
+                                    ask for a number as reorder_at
+                                    if reorder_at is less than 0 or reorder_at is more than max_qty_limit or round reorder_at to 0 places is not reorder_at
+                                        show "Reorder level must be a whole number from 0 to 1000000. Nothing added."
+                                    otherwise
+                                        set assigned_id to next_id of state
+                                        add row assigned_id, sku, item_name, category, qty, unit_price, reorder_at to stock
+                                        set next_id of state to assigned_id + 1
+                                        show "Added #" with assigned_id with sku with item_name with "qty" with qty
+                                    end if
+                                end if
+                            end if
+                        end if
+                    end if
+                end if
+            end if
+            end if
+        end if
+    end if
+
+    if choice is 2
+        set known to yes
+        if count is 0
+            show "Inventory is empty."
+        otherwise
+            show "Sort by: 1 ID, 2 Name, 3 Quantity (low first), 4 Line value (high first)"
+            ask for a number as sort_mode
+            if sort_mode is not 1 and sort_mode is not 2 and sort_mode is not 3 and sort_mode is not 4
+                show "Unknown sort choice; using 1 (ID)."
+                set sort_mode to 1
+            end if
+            set used_rows to list of 0
+            repeat each row_idx from 1 to count
+                add 0 to used_rows
+            end repeat
+            remove item 1 from used_rows
+
+            show "INVENTORY"
+            if sort_mode is 2
+                set name_keys to list of ""
+                repeat each row_idx from 1 to count
+                    add lowercase of (cell name of row row_idx of stock) to name_keys
+                end repeat
+                remove item 1 from name_keys
+                set ordered_names to sorted name_keys
+                repeat each pos from 1 to count
+                    set target_name to item pos of ordered_names
+                    set best_row to 0
+                    repeat each row_idx from 1 to count
+                        if item row_idx of used_rows is 0 and lowercase of (cell name of row row_idx of stock) is target_name
+                            if best_row is 0
+                                set best_row to row_idx
+                            otherwise
+                                if cell id of row row_idx of stock is less than cell id of row best_row of stock
+                                    set best_row to row_idx
+                                end if
+                            end if
+                        end if
+                    end repeat
+                    replace item best_row of used_rows with 1
+                    set line_id to cell id of row best_row of stock
+                    set line_sku to cell sku of row best_row of stock
+                    set line_name to cell name of row best_row of stock
+                    set line_cat to cell category of row best_row of stock
+                    set line_qty to cell quantity of row best_row of stock
+                    set line_price to money using (cell price of row best_row of stock)
+                    set line_val to money using (line_qty * cell price of row best_row of stock)
+                    set line_flag to ""
+                    if line_qty is at most cell reorder of row best_row of stock
+                        set line_flag to "[LOW]"
+                    end if
+                    show "#" with line_id with line_sku with line_name with "(" with line_cat with ")" with "qty:" with line_qty with "unit:" with line_price with "total:" with line_val with line_flag
+                end repeat
+            otherwise
+            repeat count times
+                set best_row to 0
+                repeat each row_idx from 1 to count
+                    if item row_idx of used_rows is 0
+                        if best_row is 0
+                            set best_row to row_idx
+                        otherwise
+                            set take_this to no
+                            if sort_mode is 1
+                                if cell id of row row_idx of stock is less than cell id of row best_row of stock
+                                    set take_this to yes
+                                end if
+                            end if
+                            if sort_mode is 3
+                                set cand_qty to cell quantity of row row_idx of stock
+                                set best_qty to cell quantity of row best_row of stock
+                                if cand_qty is less than best_qty
+                                    set take_this to yes
+                                otherwise
+                                    if cand_qty is best_qty and cell id of row row_idx of stock is less than cell id of row best_row of stock
+                                        set take_this to yes
+                                    end if
+                                end if
+                            end if
+                            if sort_mode is 4
+                                set cand_val to cell quantity of row row_idx of stock * cell price of row row_idx of stock
+                                set best_val to cell quantity of row best_row of stock * cell price of row best_row of stock
+                                if cand_val is more than best_val
+                                    set take_this to yes
+                                otherwise
+                                    if cand_val is best_val and cell id of row row_idx of stock is less than cell id of row best_row of stock
+                                        set take_this to yes
+                                    end if
+                                end if
+                            end if
+                            if take_this is yes
+                                set best_row to row_idx
+                            end if
+                        end if
+                    end if
+                end repeat
+                replace item best_row of used_rows with 1
+                set line_id to cell id of row best_row of stock
+                set line_sku to cell sku of row best_row of stock
+                set line_name to cell name of row best_row of stock
+                set line_cat to cell category of row best_row of stock
+                set line_qty to cell quantity of row best_row of stock
+                set line_price to money using (cell price of row best_row of stock)
+                set line_val to money using (line_qty * cell price of row best_row of stock)
+                set line_flag to ""
+                if line_qty is at most cell reorder of row best_row of stock
+                    set line_flag to "[LOW]"
+                end if
+                show "#" with line_id with line_sku with line_name with "(" with line_cat with ")" with "qty:" with line_qty with "unit:" with line_price with "total:" with line_val with line_flag
+            end repeat
+            end if
+        end if
+    end if
+
+    if choice is 3
+        set known to yes
+        if count is 0
+            show "Inventory is empty."
+        otherwise
+            show "Search SKU, name, or category:"
+            ask for text as query
+            set query to lowercase of (trimmed query)
+            if query is ""
+                show "Enter a search term."
+            otherwise
+                set matches to 0
+                show "SEARCH RESULTS"
+                repeat each row_idx from 1 to count
+                    set hay_sku to lowercase of (cell sku of row row_idx of stock)
+                    set hay_name to lowercase of (cell name of row row_idx of stock)
+                    set hay_cat to lowercase of (cell category of row row_idx of stock)
+                    if hay_sku contains query or hay_name contains query or hay_cat contains query
+                        set matches to matches + 1
+                        set hit_id to cell id of row row_idx of stock
+                        set hit_sku to cell sku of row row_idx of stock
+                        set hit_name to cell name of row row_idx of stock
+                        set hit_qty to cell quantity of row row_idx of stock
+                        show "#" with hit_id with hit_sku with hit_name with "qty:" with hit_qty
+                    end if
+                end repeat
+                if matches is 0
+                    show "No items matched:" with query
+                otherwise
+                    show "Matches:" with matches
+                end if
+            end if
+        end if
+    end if
+
+    if choice is 4
+        set known to yes
+        if count is 0
+            show "Inventory is empty."
+        otherwise
+            show "Item ID to adjust:"
+            ask for a number as target_id
+            set found_row to 0
+            repeat each row_idx from 1 to count
+                if cell id of row row_idx of stock is target_id
+                    set found_row to row_idx
+                end if
+            end repeat
+            if found_row is 0
+                show "No item with ID" with target_id
+            otherwise
+                set current_qty to cell quantity of row found_row of stock
+                show "Change amount (positive to restock, negative to sell, -1000000 to 1000000):"
+                ask for a number as delta
+                if delta is 0 or delta is less than (0 - max_qty_limit) or delta is more than max_qty_limit
+                    show "Enter a non-zero whole number from -1000000 to 1000000. Stock unchanged."
+                otherwise
+                    if round delta to 0 places is not delta
+                        show "Enter a non-zero whole number from -1000000 to 1000000. Stock unchanged."
+                    otherwise
+                        set updated_qty to current_qty + delta
+                        if updated_qty is less than 0
+                            show "Cannot sell more than available stock (" with current_qty with "). Stock unchanged."
+                        otherwise
+                            if updated_qty is more than max_qty_limit
+                                show "Quantity cannot exceed 1000000. Stock unchanged."
+                            otherwise
+                                set cell quantity of row found_row of stock to updated_qty
+                                set adj_sku to cell sku of row found_row of stock
+                                show "Updated #" with target_id with adj_sku with "qty:" with updated_qty
+                            end if
+                        end if
+                    end if
+                end if
+            end if
+        end if
+    end if
+
+    if choice is 5
+        set known to yes
+        if count is 0
+            show "Inventory is empty."
+        otherwise
+            show "Item ID to remove:"
+            ask for a number as remove_id
+            set found_row to 0
+            repeat each row_idx from 1 to count
+                if cell id of row row_idx of stock is remove_id
+                    set found_row to row_idx
+                end if
+            end repeat
+            if found_row is 0
+                show "No item with ID" with remove_id
+            otherwise
+                set rem_sku to cell sku of row found_row of stock
+                remove row found_row from stock
+                show "Removed #" with remove_id with rem_sku
+            end if
+        end if
+    end if
+
+    if choice is 6
+        set known to yes
+        set item_count of state to count
+        set total_units of state to 0
+        set total_value of state to 0
+        set low_stock_count of state to 0
+        if count is more than 0
+            repeat each row_idx from 1 to count
+                set row_qty to cell quantity of row row_idx of stock
+                set row_price to cell price of row row_idx of stock
+                set row_reorder to cell reorder of row row_idx of stock
+                set total_units of state to (total_units of state) + row_qty
+                set total_value of state to (total_value of state) + (row_qty * row_price)
+                if row_qty is at most row_reorder
+                    set low_stock_count of state to (low_stock_count of state) + 1
+                end if
+            end repeat
+        end if
+        show "SUMMARY"
+        show "Items:" with (item_count of state)
+        show "Total units:" with (total_units of state)
+        set val_text to money using (total_value of state)
+        show "Total value:" with val_text
+        show "Low-stock items:" with (low_stock_count of state)
+        show "Next stable ID:" with (next_id of state)
+    end if
+
+    if choice is 7
+        set known to yes
+        set csv_out to library csv.format using stock
+        show "CSV EXPORT BEGIN"
+        show csv_out
+        show "CSV EXPORT END"
+    end if
+
+    if choice is 8
+        set known to yes
+        show "Paste CSV lines, then enter END on its own line:"
+        set csv_lines to list of ""
+        set reading to yes
+        set line_count to 0
+        set read_error to ""
+        repeat while reading is yes
+            ask for text as raw_line
+            if trimmed raw_line is "END"
+                set reading to no
+            otherwise
+                set line_count to line_count + 1
+                if line_count is more than 51
+                    if read_error is ""
+                        set read_error to "Restore rejected: CSV exceeds 50-item limit."
+                    end if
+                otherwise
+                    add raw_line to csv_lines
+                end if
+            end if
+        end repeat
+        remove item 1 from csv_lines
+
+        if read_error is not ""
+            show read_error
+            show "Existing inventory unchanged."
+        otherwise
+            set empty_json to library json.format_text using ""
+            set quote to letter 1 of empty_json
+            set q_parts to list of quote, "\n", quote
+            set json_nl to q_parts joined by ""
+            set nl to library json.parse_text using json_nl
+            set raw_csv to csv_lines joined by nl
+            set parse_ok to yes
+            try
+                set candidate to library csv.parse using raw_csv, schema
+                set cand_rows to rows of candidate
+                set valid_msg to ""
+                set seen_ids to an empty dictionary of number
+                set seen_skus to an empty dictionary of number
+                set max_id to 0
+                set cand_total_units to 0
+                set cand_total_value to 0
+                if cand_rows is more than max_items
+                    set valid_msg to "Restore rejected: exceeds 50-item limit."
+                end if
+                if valid_msg is "" and cand_rows is more than 0
+                    repeat each row_idx from 1 to cand_rows
+                        if valid_msg is ""
+                            set c_id to cell id of row row_idx of candidate
+                            set c_sku to trimmed (cell sku of row row_idx of candidate)
+                            set c_name to trimmed (cell name of row row_idx of candidate)
+                            set c_cat to trimmed (cell category of row row_idx of candidate)
+                            set c_qty to cell quantity of row row_idx of candidate
+                            set c_price to cell price of row row_idx of candidate
+                            set c_reorder to cell reorder of row row_idx of candidate
+                            if c_id is less than 1 or round c_id to 0 places is not c_id
+                                set valid_msg to "Restore rejected: ID must be a positive whole number."
+                            end if
+                            if valid_msg is "" and c_id is more than max_id_limit
+                                set valid_msg to "Restore rejected: ID exceeds maximum limit."
+                            end if
+                            if valid_msg is ""
+                                if c_sku is "" or length of c_sku is more than 20
+                                    set valid_msg to "Restore rejected: invalid SKU."
+                                end if
+                            end if
+                            if valid_msg is ""
+                                if c_name is "" or length of c_name is more than 40
+                                    set valid_msg to "Restore rejected: invalid item name."
+                                end if
+                            end if
+                            if valid_msg is "" and length of c_cat is more than 20
+                                set valid_msg to "Restore rejected: invalid category."
+                            end if
+                            if valid_msg is ""
+                                if c_qty is less than 0 or c_qty is more than max_qty_limit or round c_qty to 0 places is not c_qty
+                                    set valid_msg to "Restore rejected: quantity must be a whole number from 0 to 1000000."
+                                end if
+                            end if
+                            if valid_msg is ""
+                                if c_price is less than 0 or c_price is more than max_price_limit
+                                    set valid_msg to "Restore rejected: price out of range."
+                                end if
+                            end if
+                            if valid_msg is ""
+                                if c_reorder is less than 0 or c_reorder is more than max_qty_limit or round c_reorder to 0 places is not c_reorder
+                                    set valid_msg to "Restore rejected: reorder level must be a whole number from 0 to 1000000."
+                                end if
+                            end if
+                            if valid_msg is ""
+                                set id_key to library json.format_number using c_id
+                                set dup_id to no
+                                try
+                                    set dummy_id to value of key id_key in seen_ids
+                                    set dup_id to yes
+                                otherwise
+                                    set dup_id to no
+                                end try
+                                if dup_id is yes
+                                    set valid_msg to "Restore rejected: duplicate ID in CSV."
+                                otherwise
+                                    set key id_key of seen_ids to 1
+                                end if
+                            end if
+                            if valid_msg is ""
+                                set sku_key to lowercase of c_sku
+                                set dup_sku to no
+                                try
+                                    set dummy_sku to value of key sku_key in seen_skus
+                                    set dup_sku to yes
+                                otherwise
+                                    set dup_sku to no
+                                end try
+                                if dup_sku is yes
+                                    set valid_msg to "Restore rejected: duplicate SKU in CSV."
+                                otherwise
+                                    set key sku_key of seen_skus to 1
+                                end if
+                            end if
+                            if valid_msg is ""
+                                set cand_total_units to cand_total_units + c_qty
+                                set cand_total_value to cand_total_value + (c_qty * c_price)
+                                if c_id is more than max_id
+                                    set max_id to c_id
+                                end if
+                            end if
+                        end if
+                    end repeat
+                end if
+
+                note Precompute next_id before mutating stock so no arithmetic can fail mid-commit.
+                set cand_next_id to next_id of state
+                if valid_msg is "" and max_id is at least cand_next_id
+                    set cand_next_id to max_id + 1
+                end if
+
+                if valid_msg is not ""
+                    show valid_msg
+                    show "Existing inventory unchanged."
+                otherwise
+                    if count is more than 0
+                        repeat count times
+                            remove row 1 from stock
+                        end repeat
+                    end if
+                    if cand_rows is more than 0
+                        repeat each row_idx from 1 to cand_rows
+                            set r_id to cell id of row row_idx of candidate
+                            set r_sku to trimmed (cell sku of row row_idx of candidate)
+                            set r_name to trimmed (cell name of row row_idx of candidate)
+                            set r_cat to tidy_category using (cell category of row row_idx of candidate)
+                            set r_qty to cell quantity of row row_idx of candidate
+                            set r_price to cell price of row row_idx of candidate
+                            set r_reorder to cell reorder of row row_idx of candidate
+                            add row r_id, r_sku, r_name, r_cat, r_qty, r_price, r_reorder to stock
+                        end repeat
+                    end if
+                    set next_id of state to cand_next_id
+                    show "Restored" with cand_rows with "items. Next stable ID:" with (next_id of state)
+                end if
+            otherwise
+                set parse_ok to no
+            end try
+            if parse_ok is no
+                show "Restore rejected: malformed CSV or invalid column types."
+                show "Existing inventory unchanged."
+            end if
+        end if
+    end if
+
+    if choice is 9
+        set known to yes
+        set done to yes
+    end if
+
+    if known is no
+        show "Choose a number from 1 to 9."
+    end if
+end repeat
+
+show "Inventory manager closed."
+
+task tidy_category using raw as text
+    set clean to lowercase of (trimmed raw)
+    if clean is ""
+        give back "general"
+    end if
+    give back clean
+end task
+
+task money using amount as number
+    set rounded to round amount to 2 places
+    set whole to library math.truncate using rounded
+    set cents to round ((rounded - whole) * 100) to 0 places
+    set whole_text to library json.format_number using whole
+    set cents_text to library json.format_number using cents
+    if cents is less than 10
+        set parts to list of whole_text, ".0", cents_text
+        give back parts joined by ""
+    end if
+    set parts to list of whole_text, ".", cents_text
+    give back parts joined by ""
+end task

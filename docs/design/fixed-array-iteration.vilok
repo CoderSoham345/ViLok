@@ -1,0 +1,25 @@
+note Sum three fixed readings, ignoring missing values, without copying the array.
+set readings to array of 4 numbers filled with 0
+replace item 1 of readings with 12.5
+replace item 3 of readings with 7.5
+replace item 4 of readings with 5
+set total to 0
+set count to 0
+for each reading in readings
+    if reading is 0
+        continue
+    end if
+    set total to total + reading
+    set count to count + 1
+end for
+show total
+show count
+set labels to array of 3 text filled with "pending"
+replace item 2 of labels with "approved"
+for each label in labels
+    show label
+    if label is "approved"
+        break
+    end if
+end for
+show item 3 of labels

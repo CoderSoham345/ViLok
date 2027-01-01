@@ -1,0 +1,14 @@
+note Status: Stable
+note Feature: sets (docs/sets.md)
+note Duplicate registrations collapse into one entry per attendee.
+
+set attendees to an empty set of text
+add "Asha" to attendees
+add "Ravi" to attendees
+add "Asha" to attendees
+add "Meera" to attendees
+show attendees
+show size of attendees
+show ("Asha" is in attendees)
+remove "Kabir" from attendees
+show attendees

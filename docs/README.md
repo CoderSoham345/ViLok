@@ -22,6 +22,7 @@ Find the right guide for what you are doing.
 - [Beginner review](beginner-review.md) — Claude's review of syntax friction for first-timers.
 - [Language proposals](language-proposals.md) — draft ideas awaiting Sajid's decisions.
 - [Feature inventory](feature-inventory.md) — verified approved and candidate feature status.
+- [Named modules](named-modules.md) — opt-in prototype: name each task file and call `goods.total`.
 - [Examples index](examples-index.md) — runnable programs and the syntax each demonstrates.
 - [Specification](specification.md) — exactly what the 0.3 language rules do, with a grammar.
 - [Design documents](design/README.md) — proposals for the rest of the language and the [decisions needed](design/decisions-needed.md).

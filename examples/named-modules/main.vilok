@@ -1,0 +1,14 @@
+note A small shop order. The host names the three modules; this file cannot.
+set prices to list of 12.50, 8, 4.50
+set weight to 3
+set member_prices to map prices using goods.member_price
+for each price in member_prices
+    do receipt.print_line using "Item:", price
+end for
+set goods_total to goods.total using member_prices
+do receipt.print_line using "Goods:", goods_total
+set shipping_total to shipping.total using weight
+do receipt.print_line using "Shipping:", shipping_total
+note This value may be called total: the modules keep their own tasks to themselves.
+set total to receipt.amount_due using member_prices, weight
+do receipt.print_line using "To pay:", total

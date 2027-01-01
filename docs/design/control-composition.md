@@ -68,6 +68,20 @@ execution. Task calls are private and caller values are never exposed through
 an alias. Collection parameters and collection results use the existing
 homogeneous list kinds.
 
+Returning tasks may give back a value from either branch of an existing
+conditional or error handler. Every structurally possible normal completion
+must give back the same kind. A final return after a loop or incomplete
+conditional handles paths that skip its body; ordinary possibly-empty loops
+cannot provide the sole return. A repeat-until whose body always returns is
+different because it runs once. The checker resolves a branch-local return
+where it occurs rather than requiring that name outside the branch. Only the
+selected return expression runs. The path check is conservative: it does not
+prove a condition always succeeds, a possibly-empty loop always runs, or a
+candidate `fail with` statement always terminates a path. The latter may be
+caught by an enclosing `try` and remains proposal-only. Use an explicit return
+for every structurally possible normal completion. See the
+[runnable pricing example](../../examples/checked-task-returns.vilok).
+
 Returning calls and procedure calls both check argument count and kinds before
 the run. A procedure cannot be used where a task result is required; use its
 `do` form as a standalone step instead.
@@ -77,7 +91,7 @@ failing source line and adds each task or procedure name on the way back to the
 caller. This context does not change whether the failure is catchable:
 resource and internal failures remain uncatchable by ordinary `try`.
 
-A task that ends without `give back` is a procedure and runs with `do`:
+A task that contains no `give back` anywhere is a procedure and runs with `do`:
 
 ```text
 do reset_total

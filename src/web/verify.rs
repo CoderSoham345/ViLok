@@ -154,12 +154,45 @@ fn verify_query_links(html: &str) -> Result<usize, String> {
     Ok(count)
 }
 
+fn verify_homepage_status(html: &str) -> Result<(), String> {
+    for expected in [
+        "AVAILABLE NOW",
+        "PROPOSED / EXPERIMENTAL",
+        "Approved and implemented in normal builds",
+        "exact decimal arithmetic",
+        "bounded lists and records",
+        "bounded collections",
+        "href=\"/roadmap/\"",
+    ] {
+        if !html.contains(expected) {
+            return Err(format!(
+                "Homepage is missing expected feature status content: {expected}"
+            ));
+        }
+    }
+
+    if html.contains("repeat-count expressions") {
+        return Err(
+            "Homepage still lists an unapproved candidate as a proposal without context".into(),
+        );
+    }
+
+    if html.contains("Planned features like decimals, division") {
+        return Err("Homepage still labels implemented features as planned".into());
+    }
+
+    Ok(())
+}
 pub fn verify_site(dist_dir: &Path) -> Result<SiteCheckStats, String> {
     for relative in REQUIRED_ARTIFACTS {
         if !dist_dir.join(relative).exists() {
             return Err(format!("Missing build artifact: {relative}"));
         }
     }
+    let homepage = fs::read_to_string(dist_dir.join("index.html"))
+        .map_err(|err| format!("Could not read homepage index.html: {err}"))?;
+    verify_homepage_status(&homepage)?;
+
     let mut html_files = Vec::new();
     collect_html(dist_dir, &mut html_files)?;
     let mut checked_links = 0;

@@ -1,0 +1,5 @@
+note Shipping by weight in kilograms.
+task total using weight as number
+    set extra to weight * 1.5
+    give back 2 + extra
+end task
