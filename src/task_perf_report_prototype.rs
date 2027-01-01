@@ -1,0 +1,215 @@
+//! Isolated, safe-Rust bounded hierarchical task-performance report prototype (#426).
+//! Zero external dependencies, zero unsafe, no wall-clock measurements, no raw user input.
+//!
+//! Summarizes read-only logical step counts, call counts, and nested call paths over
+//! bounded trace events while preserving redaction and deterministic ordering.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+
+pub const DEFAULT_MAX_EVENTS: usize = 4_096;
+pub const DEFAULT_MAX_DEPTH: usize = 64;
+pub const DEFAULT_MAX_TASKS: usize = 128;
+pub const DEFAULT_MAX_PATHS: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReportLimits {
+    pub max_events: usize,
+    pub max_depth: usize,
+    pub max_tasks: usize,
+    pub max_paths: usize,
+}
+
+impl Default for ReportLimits {
+    fn default() -> Self {
+        Self {
+            max_events: DEFAULT_MAX_EVENTS,
+            max_depth: DEFAULT_MAX_DEPTH,
+            max_tasks: DEFAULT_MAX_TASKS,
+            max_paths: DEFAULT_MAX_PATHS,
+        }
+    }
+}
+
+/// Redacted logical trace event referencing task names and step counts only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskTraceEvent {
+    Enter { task_name: String },
+    Exit { task_name: String },
+    Step { count: u64 },
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskPerfSummary {
+    pub task_name: String,
+    pub call_count: u64,
+    pub inclusive_steps: u64,
+    pub exclusive_steps: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallPathSummary {
+    pub path: String,
+    pub call_count: u64,
+    pub inclusive_steps: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskPerfReport {
+    pub tasks: Vec<TaskPerfSummary>,
+    pub call_paths: Vec<CallPathSummary>,
+    pub total_steps: u64,
+    pub events_processed: usize,
+    pub unclosed_frames: usize,
+    pub truncated: bool,
+    pub error_events: u64,
+}
+
+struct ActiveFrame {
+    task_name: String,
+    path_key: String,
+    exclusive_steps: u64,
+    inclusive_steps: u64,
+}
+
+/// Build a deterministic, bounded performance report from redacted logical trace events.
+pub fn build_task_perf_report(
+    events: &[TaskTraceEvent],
+    trace_truncated: bool,
+    limits: ReportLimits,
+) -> TaskPerfReport {
+    let mut stack: Vec<ActiveFrame> = Vec::new();
+    let mut task_stats: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+    let mut path_stats: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut total_steps = 0u64;
+    let mut error_events = 0u64;
+    let mut events_processed = 0usize;
+    let mut truncated = trace_truncated;
+
+    for event in events {
+        if events_processed >= limits.max_events {
+            truncated = true;
+            break;
+        }
+        events_processed += 1;
+        match event {
+            TaskTraceEvent::Enter { task_name } => {
+                if stack.len() >= limits.max_depth {
+                    truncated = true;
+                    continue;
+                }
+                let path_key = if let Some(parent) = stack.last() {
+                    format!("{}>{}", parent.path_key, task_name)
+                } else {
+                    task_name.clone()
+                };
+                if task_stats.contains_key(task_name) || task_stats.len() < limits.max_tasks {
+                    let entry = task_stats.entry(task_name.clone()).or_insert((0, 0, 0));
+                    entry.0 = entry.0.saturating_add(1);
+                } else {
+                    truncated = true;
+                }
+                if path_stats.contains_key(&path_key) || path_stats.len() < limits.max_paths {
+                    let entry = path_stats.entry(path_key.clone()).or_insert((0, 0));
+                    entry.0 = entry.0.saturating_add(1);
+                } else {
+                    truncated = true;
+                }
+                stack.push(ActiveFrame {
+                    task_name: task_name.clone(),
+                    path_key,
+                    exclusive_steps: 0,
+                    inclusive_steps: 0,
+                });
+            }
+            TaskTraceEvent::Step { count } => {
+                total_steps = total_steps.saturating_add(*count);
+                if let Some(top) = stack.last_mut() {
+                    top.exclusive_steps = top.exclusive_steps.saturating_add(*count);
+                }
+                for frame in &mut stack {
+                    frame.inclusive_steps = frame.inclusive_steps.saturating_add(*count);
+                }
+            }
+            TaskTraceEvent::Exit { task_name } => {
+                if stack.last().is_some_and(|f| f.task_name == *task_name) {
+                    if let Some(frame) = stack.pop() {
+                        record_frame(&frame, &mut task_stats, &mut path_stats);
+                    }
+                } else {
+                    // Unmatched exit in a malformed/truncated trace is ignored conservatively.
+                    truncated = true;
+                }
+            }
+            TaskTraceEvent::Error => {
+                error_events = error_events.saturating_add(1);
+            }
+        }
+    }
+
+    let unclosed_frames = stack.len();
+    // Flush any remaining open frames so incomplete/truncated traces still report observed steps.
+    while let Some(frame) = stack.pop() {
+        record_frame(&frame, &mut task_stats, &mut path_stats);
+    }
+
+    let mut tasks: Vec<TaskPerfSummary> = task_stats
+        .into_iter()
+        .map(
+            |(task_name, (call_count, inclusive_steps, exclusive_steps))| TaskPerfSummary {
+                task_name,
+                call_count,
+                inclusive_steps,
+                exclusive_steps,
+            },
+        )
+        .collect();
+    tasks.sort_by(|a, b| {
+        b.inclusive_steps
+            .cmp(&a.inclusive_steps)
+            .then_with(|| b.exclusive_steps.cmp(&a.exclusive_steps))
+            .then_with(|| b.call_count.cmp(&a.call_count))
+            .then_with(|| a.task_name.cmp(&b.task_name))
+    });
+
+    let mut call_paths: Vec<CallPathSummary> = path_stats
+        .into_iter()
+        .map(|(path, (call_count, inclusive_steps))| CallPathSummary {
+            path,
+            call_count,
+            inclusive_steps,
+        })
+        .collect();
+    call_paths.sort_by(|a, b| {
+        b.inclusive_steps
+            .cmp(&a.inclusive_steps)
+            .then_with(|| b.call_count.cmp(&a.call_count))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+
+    TaskPerfReport {
+        tasks,
+        call_paths,
+        total_steps,
+        events_processed,
+        unclosed_frames,
+        truncated,
+        error_events,
+    }
+}
+
+fn record_frame(
+    frame: &ActiveFrame,
+    task_stats: &mut BTreeMap<String, (u64, u64, u64)>,
+    path_stats: &mut BTreeMap<String, (u64, u64)>,
+) {
+    if let Some(entry) = task_stats.get_mut(&frame.task_name) {
+        entry.1 = entry.1.saturating_add(frame.inclusive_steps);
+        entry.2 = entry.2.saturating_add(frame.exclusive_steps);
+    }
+    if let Some(entry) = path_stats.get_mut(&frame.path_key) {
+        entry.1 = entry.1.saturating_add(frame.inclusive_steps);
+    }
+}
