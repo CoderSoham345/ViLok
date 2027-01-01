@@ -9,6 +9,8 @@ mod library_json;
 mod library_markup;
 mod library_math;
 mod library_matrix;
+#[cfg(feature = "candidate-numerical-helpers")]
+mod library_numerics;
 #[cfg(feature = "candidate-pattern-matching")]
 mod library_pattern;
 mod library_stats;
