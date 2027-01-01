@@ -129,6 +129,17 @@ fn different_spellings_of_one_number_count_the_same() {
 }
 
 #[test]
+fn boundary_spelling_variants_give_the_same_histogram() {
+    let values = decs("-1 0 0.5 1 1.5 2 3");
+    let want = expected(1, &[2, 3], 1);
+    for boundaries in ["0 1 2", "0.0 1.00 2.000", "-0 01.0 002.0", "-0.000 1 2.00"] {
+        let got = histogram(&values, &decs(boundaries), HistogramLimits::default()).unwrap();
+        assert_eq!(got, want, "boundaries {boundaries}");
+        assert_eq!(got.total(), values.len());
+    }
+}
+
+#[test]
 fn repeated_values_each_count() {
     assert_eq!(
         run("5 5 5 5 2 2 5", "0 5 10").unwrap(),
@@ -245,11 +256,13 @@ fn agrees_with_the_statistics_surface_histogram() {
         max_bins: 8,
         max_steps: 64,
     };
-    let cases: [(&[i64], &str); 3] = [
+    let cases: [(&[i64], &str); 4] = [
         (&[2, 4, 4, 4, 5, 5, 7, 9], "2 5.5 9"),
         // 2, 4 and 6 sit on inner boundaries and 8 on the last one.
         (&[0, 2, 2, 4, 6, 8, 8], "0 2 4 6 8"),
         (&[-4, -2, 0, 1, 4], "-4 0 4"),
+        // Equal values have no span; both put every value in the first bin.
+        (&[5, 5, 5], "5 6"),
     ];
     for (values, boundaries) in cases {
         let edges = decs(boundaries);
@@ -258,6 +271,64 @@ fn agrees_with_the_statistics_surface_histogram() {
         let theirs = equal_width(&wide, edges.len() - 1, limits).unwrap();
         let ours = histogram(&exact, &edges, HistogramLimits::default()).unwrap();
         assert_eq!(ours, expected(0, &theirs.bins, 0), "values {values:?}");
+    }
+}
+
+#[test]
+fn bounded_enumeration_conserves_counts_and_ignores_order() {
+    // Every dataset up to length 4 over a small exact-number alphabet, for
+    // three boundary shapes. The reference rule is a direct scan, not a
+    // binary search, and all orderings of one multiset must agree.
+    let alphabet = decs("-2 -1 -0.5 0 0.5 1 2");
+    let boundary_sets = ["-1 0 1 2", "-2 -0.5 0.5 2.5", "0 1"];
+    for boundaries in boundary_sets {
+        let edges = decs(boundaries);
+        let bins = edges.len() - 1;
+        let limits = HistogramLimits::default();
+        let mut seen: std::collections::HashMap<Vec<Decimal>, Histogram> =
+            std::collections::HashMap::new();
+        for len in 0..=4u32 {
+            let total = u32::try_from(alphabet.len()).unwrap().pow(len);
+            for mut code in 0..total {
+                let mut values = Vec::with_capacity(len as usize);
+                for _ in 0..len {
+                    let index = (code % alphabet.len() as u32) as usize;
+                    code /= alphabet.len() as u32;
+                    values.push(alphabet[index]);
+                }
+                let got = histogram(&values, &edges, limits).unwrap();
+                assert_eq!(got.total(), values.len(), "values {values:?}");
+                let mut want = Histogram {
+                    below: 0,
+                    counts: vec![0; bins],
+                    above: 0,
+                };
+                for &value in &values {
+                    if value < edges[0] {
+                        want.below += 1;
+                    } else if value > edges[bins] {
+                        want.above += 1;
+                    } else {
+                        let bin = (0..bins)
+                            .find(|&index| {
+                                let (low, high) = (edges[index], edges[index + 1]);
+                                value >= low
+                                    && (value < high || (index + 1 == bins && value == high))
+                            })
+                            .expect("value inside boundaries belongs to a bin");
+                        want.counts[bin] += 1;
+                    }
+                }
+                assert_eq!(got, want, "boundaries {boundaries}, values {values:?}");
+                let mut key = values.clone();
+                key.sort();
+                if let Some(first) = seen.get(&key) {
+                    assert_eq!(&got, first, "order changed result for {values:?}");
+                } else {
+                    seen.insert(key, got);
+                }
+            }
+        }
     }
 }
 
@@ -332,6 +403,10 @@ fn default_limits_are_the_existing_list_and_run_limits() {
     assert_eq!(limits.max_steps, DEFAULT_MAX_RUN_ITERATIONS);
 
     // Two full lists fit: one value on every boundary.
+    assert_eq!(
+        steps_needed(DEFAULT_MAX_LIST_ELEMENTS, DEFAULT_MAX_LIST_ELEMENTS),
+        170_000
+    );
     let mut full: Vec<Decimal> = (0..DEFAULT_MAX_LIST_ELEMENTS as i64)
         .map(Decimal::from)
         .collect();
