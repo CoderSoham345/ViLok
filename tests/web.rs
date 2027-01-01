@@ -1462,5 +1462,4 @@ fn examples_gallery_filter_ux_markup_and_handlers() {
     assert!(wasm_rs.contains("fn reset_gallery_filters()"));
     assert!(wasm_rs.contains("Showing {visible} of {total}"));
     assert!(wasm_rs.contains("inp.focus()"));
-    main
 }
