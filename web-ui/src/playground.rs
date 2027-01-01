@@ -1139,8 +1139,8 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Variables & IO",
         title: "Store and print values",
         status: "Approved",
-        snippet: "let name = \"ViLok\"\nshow name",
-        note: "Assign values with = and print with show.",
+        snippet: "set name to \"ViLok\"\nshow name",
+        note: "Assign values with set ... to and print with show.",
     },
     SyntaxEntry {
         category: "Variables & IO",
@@ -1153,7 +1153,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Control Flow",
         title: "Conditional branch",
         status: "Approved",
-        snippet: "let x = 1\nif x > 0:\n  show \"positive\"\nelse:\n  show \"zero or negative\"",
+        snippet: "set x to 1\nif x > 0\n  show \"positive\"\notherwise\n  show \"zero or negative\"\nend if",
         note: "Always close blocks with matching end keyword.",
     },
     SyntaxEntry {
@@ -1174,7 +1174,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Collections & Functions",
         title: "Lists",
         status: "Approved",
-        snippet: "let items = [\"a\", \"b\", \"c\"]",
+        snippet: "set items to list of \"a\", \"b\", \"c\"",
         note: "Ordered collection of values.",
     },
     SyntaxEntry {
