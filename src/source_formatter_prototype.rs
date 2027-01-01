@@ -20,11 +20,12 @@ pub fn format_source(input: &str) -> Result<String, String> {
     for line in input.lines() {
         let raw = line.strip_suffix('\r').unwrap_or(line);
         let lead = raw.trim_start();
-        let trimmed = if lead.starts_with("note") {
-            lead
+        let normalized = if lead.starts_with("note") {
+            lead.to_string()
         } else {
-            lead.trim_end()
+            normalize_outside_literals(lead.trim_end())
         };
+        let trimmed = normalized.as_str();
         if trimmed.trim_end().is_empty() {
             if out.len() + 1 > MAX_FORMAT_BYTES {
                 return Err(format!("formatted output exceeds limit {MAX_FORMAT_BYTES}"));
