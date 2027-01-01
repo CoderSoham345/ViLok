@@ -1198,7 +1198,6 @@ fn playground_shortcuts_panel_exposes_existing_shortcuts_and_dismissal() {
 }
 
 #[test]
-
 fn docs_navigation_remains_reachable_without_overflow() {
     let css = std::fs::read_to_string("website/src/styles.css").unwrap();
     assert!(css.contains("overflow-wrap: anywhere;"));
@@ -1235,5 +1234,4 @@ fn playground_check_and_run_keep_focus_and_announce_results() {
     assert!(ui.contains("btn.set_disabled(!ready && !running);"));
     assert!(ui.contains("attr(&btn, \"aria-disabled\""));
     assert!(css.contains(".btn[aria-disabled=\"true\"]"));
-     
 }
