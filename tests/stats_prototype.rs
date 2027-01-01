@@ -4,8 +4,8 @@
 mod stats_prototype;
 
 use stats_prototype::{
-    Decimal, StatsErrorKind, StatsLimits, interquartile_range, median, mode, percentile, quantile,
-    quartiles, range,
+    Decimal, MAX_SCALE, StatsErrorKind, StatsLimits, interquartile_range, median, mode, percentile,
+    quantile, quartiles, range,
 };
 
 fn d(unscaled: i128, scale: u32) -> Decimal {
@@ -224,4 +224,123 @@ fn quantile_overflow_fails_atomically() {
         quantile(&[d(0, 0), d(i128::MAX, 0)], 0, lim()).unwrap(),
         d(0, 0)
     );
+}
+
+#[test]
+fn quantile_near_maximum_scale_rounds_once_at_the_boundary() {
+    assert_eq!(MAX_SCALE, 18);
+
+    // Neighbour scale 16: the exact result needs scale 18, which an
+    // ordinary Number can still store, so nothing is rounded.
+    // [0.0000000000000001, 0.0000000000000002] at p25 is exactly
+    // 0.000000000000000125.
+    let s16 = [d(1, 16), d(2, 16)];
+    assert_eq!(quantile(&s16, 25, lim()).unwrap(), d(125, 18));
+    assert_eq!(quantile(&s16, 50, lim()).unwrap(), d(15, 17));
+
+    // Neighbour scale 17: the exact result needs scale 19, so the one
+    // final rounding drops one place, ties away from zero.
+    // [1e-17, 2e-17] at p25 is exactly 12.5e-18, a tie, so 13e-18.
+    let s17 = [d(1, 17), d(2, 17)];
+    assert_eq!(quantile(&s17, 25, lim()).unwrap(), d(13, 18));
+    // Below and above the tie: [0, 1e-17] at p24/p26 is 2.4e-18/2.6e-18.
+    let s17_zero = [d(0, 0), d(1, 17)];
+    assert_eq!(quantile(&s17_zero, 24, lim()).unwrap(), d(2, 18));
+    assert_eq!(quantile(&s17_zero, 26, lim()).unwrap(), d(3, 18));
+    // Negative tie rounds away from zero, not toward it:
+    // [-2e-17, -1e-17] at p75 is exactly -12.5e-18, so -13e-18.
+    let s17_neg = [d(-2, 17), d(-1, 17)];
+    assert_eq!(quantile(&s17_neg, 75, lim()).unwrap(), d(-13, 18));
+
+    // Neighbour scale 18 (the supported maximum): the exact result
+    // needs scale 20, so the final rounding drops two places.
+    // [0, 1e-18] at p49/p50/p51 is 0.49e-18/0.5e-18/0.51e-18.
+    let s18 = [d(0, 0), d(1, 18)];
+    assert_eq!(quantile(&s18, 49, lim()).unwrap(), d(0, 0));
+    assert_eq!(quantile(&s18, 50, lim()).unwrap(), d(1, 18));
+    assert_eq!(quantile(&s18, 51, lim()).unwrap(), d(1, 18));
+    // The negative mirror image: [-1e-18, 0] at p50 is -0.5e-18, a tie
+    // away from zero; at p51 it is -0.49e-18 and rounds to zero.
+    let s18_neg = [d(-1, 18), d(0, 0)];
+    assert_eq!(quantile(&s18_neg, 50, lim()).unwrap(), d(-1, 18));
+    assert_eq!(quantile(&s18_neg, 51, lim()).unwrap(), d(0, 0));
+
+    // Endpoints at the maximum scale stay exact sample elements and
+    // are never rounded, however large the coefficient.
+    let wide = [
+        d(123_456_789_012_345_678, 18),
+        d(123_456_789_012_345_679, 18),
+    ];
+    assert_eq!(quantile(&wide, 0, lim()).unwrap(), wide[0]);
+    assert_eq!(quantile(&wide, 100, lim()).unwrap(), wide[1]);
+    // Halfway between them is exactly ...678.5e-18, a tie at scale 18.
+    assert_eq!(
+        quantile(&wide, 50, lim()).unwrap(),
+        d(123_456_789_012_345_679, 18)
+    );
+}
+
+#[test]
+fn quantile_rejects_scales_above_the_supported_maximum() {
+    // Boundary regression: scale 19 does not normalize down, so it is
+    // beyond what an ordinary Number can store and must be rejected
+    // instead of producing a scale-21 result.
+    let too_fine = [d(1, 19), d(2, 19)];
+    let err = quantile(&too_fine, 50, lim()).unwrap_err();
+    assert_eq!(err.kind, StatsErrorKind::UnsupportedScale);
+    assert!(!err.is_uncatchable());
+    assert_eq!(
+        quartiles(&too_fine, lim()).unwrap_err().kind,
+        StatsErrorKind::UnsupportedScale
+    );
+    assert_eq!(
+        interquartile_range(&too_fine, lim()).unwrap_err().kind,
+        StatsErrorKind::UnsupportedScale
+    );
+
+    // An extreme scale is rejected by the checked comparison, with no
+    // wrapping `scale + 2` and no panic, even at an endpoint.
+    let extreme = [d(1, u32::MAX)];
+    assert_eq!(
+        quantile(&extreme, 0, lim()).unwrap_err().kind,
+        StatsErrorKind::UnsupportedScale
+    );
+
+    // Zero normalizes to scale 0 at any stated scale, without
+    // spinning once per unit of an extreme scale.
+    assert_eq!(quantile(&[d(0, u32::MAX)], 50, lim()).unwrap(), d(0, 0));
+
+    // Trailing zeros do not count against the limit: 10 at scale 19
+    // is 1 at scale 18, exactly at the supported maximum.
+    assert_eq!(quantile(&[d(10, 19)], 50, lim()).unwrap(), d(1, 18));
+    // And a genuine scale-18 singleton is accepted unchanged.
+    assert_eq!(quantile(&[d(1, 18)], 50, lim()).unwrap(), d(1, 18));
+}
+
+#[test]
+fn interquartile_range_rounds_once_from_unrounded_quartiles() {
+    // [0, 3e-18]: q1 is exactly 0.75e-18 (rounds to 1e-18), the median
+    // is exactly 1.5e-18 (tie, rounds to 2e-18) and q3 is exactly
+    // 2.25e-18 (rounds to 2e-18). The exact IQR is 1.5e-18, which
+    // rounds once to 2e-18 -- one unit in the last place more than
+    // subtracting the rounded quartiles (2e-18 - 1e-18) would give.
+    // That difference is the point: the IQR must not accumulate the
+    // two quartile rounding errors.
+    let q = quartiles(&[d(0, 0), d(3, 18)], lim()).unwrap();
+    assert_eq!(q.first, d(1, 18));
+    assert_eq!(q.median, d(2, 18));
+    assert_eq!(q.third, d(2, 18));
+    assert_eq!(q.interquartile_range, d(2, 18));
+    assert_eq!(
+        interquartile_range(&[d(0, 0), d(3, 18)], lim()).unwrap(),
+        d(2, 18)
+    );
+
+    // At neighbour scale 16 the quartiles and IQR are all exact at
+    // scale 18, so the IQR also equals third - first exactly:
+    // [1e-16, 2e-16] has q1 = 125e-18, q3 = 175e-18, IQR = 50e-18.
+    let exact = quartiles(&[d(1, 16), d(2, 16)], lim()).unwrap();
+    assert_eq!(exact.first, d(125, 18));
+    assert_eq!(exact.third, d(175, 18));
+    assert_eq!(exact.interquartile_range, d(5, 17));
 }

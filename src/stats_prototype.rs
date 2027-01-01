@@ -8,12 +8,16 @@ pub struct Decimal {
 
 impl Decimal {
     pub fn normalize(mut self) -> Self {
+        if self.unscaled == 0 {
+            // Short-circuit first: zero is divisible by ten at every
+            // scale, so the loop below would otherwise spin once per
+            // unit of an extreme scale such as `u32::MAX`.
+            self.scale = 0;
+            return self;
+        }
         while self.scale > 0 && self.unscaled % 10 == 0 {
             self.unscaled /= 10;
             self.scale -= 1;
-        }
-        if self.unscaled == 0 {
-            self.scale = 0;
         }
         self
     }
@@ -23,10 +27,17 @@ impl Decimal {
     }
 }
 
+/// Most decimal places an ordinary ViLok Number can store
+/// (`vilok::decimal::MAX_SCALE`). Quantile inputs must normalize to at
+/// most this scale, and quantile/IQR outputs are rounded once, at the
+/// end, to at most this scale; see `quantile_sorted`.
+pub const MAX_SCALE: u32 = 18;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatsErrorKind {
     EmptyInput,
     InvalidPercentile,
+    UnsupportedScale,
     ArithmeticOverflow,
     ItemLimitExceeded,
     StepLimitExceeded,
@@ -238,7 +249,145 @@ fn overflow(message: &str) -> StatsError {
     StatsError::new(StatsErrorKind::ArithmeticOverflow, message)
 }
 
-/// Exact interpolated quantile of an already sorted, non-empty sample.
+/// Rejects sample values an ordinary Number could not store. The check
+/// is on the normalized scale, so trailing zeros do not count against
+/// the limit (`10` at scale 19 is `1` at scale 18), while a value that
+/// still needs more than [`MAX_SCALE`] places after normalization is a
+/// catchable data error, like a literal with too many decimal places.
+/// Comparing before any `scale + 2` arithmetic also means an extreme
+/// scale such as `u32::MAX` is rejected, never wrapped or panicked on.
+fn check_supported_scales(values: &[Decimal]) -> Result<(), StatsError> {
+    for value in values {
+        let scale = value.normalize().scale;
+        if scale > MAX_SCALE {
+            return Err(StatsError::new(
+                StatsErrorKind::UnsupportedScale,
+                format!(
+                    "quantile input scale {scale} exceeds the supported maximum scale {MAX_SCALE}"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `10^exp` as a checked `i128`. Callers only pass exponents derived
+/// from supported scales (`exp <= 20`), so this cannot overflow in
+/// practice; it is checked anyway rather than assumed.
+fn pow10(exp: u32) -> Result<i128, StatsError> {
+    let mut result: i128 = 1;
+    for _ in 0..exp {
+        result = result
+            .checked_mul(10)
+            .ok_or_else(|| overflow("quantile scale overflow"))?;
+    }
+    Ok(result)
+}
+
+/// Rounds `base + numerator / denominator` to an integer, ties away
+/// from zero, with checked arithmetic. `denominator` must be positive.
+/// Keeping the fraction separate from `base` is what lets the final
+/// rounding happen exactly once, on the exact value, without first
+/// forming a wider scaled coefficient that might overflow `i128`.
+fn round_add_fraction(base: i128, numerator: i128, denominator: i128) -> Result<i128, StatsError> {
+    debug_assert!(denominator > 0);
+    // Euclidean division keeps the remainder in `0..denominator`, so
+    // `floor` below is the true floor of the exact value even when
+    // `numerator` is negative (the IQR difference can be).
+    let quotient = numerator.div_euclid(denominator);
+    let remainder = numerator.rem_euclid(denominator);
+    let floor = base
+        .checked_add(quotient)
+        .ok_or_else(|| overflow("quantile rounding overflow"))?;
+    // Compare `2 * remainder` with `denominator` without overflow:
+    // both are below 100 in every call, but stay checked regardless.
+    let twice = remainder
+        .checked_mul(2)
+        .ok_or_else(|| overflow("quantile rounding overflow"))?;
+    if twice < denominator {
+        Ok(floor)
+    } else if twice > denominator {
+        floor
+            .checked_add(1)
+            .ok_or_else(|| overflow("quantile rounding overflow"))
+    } else if floor >= 0 {
+        // Exact tie at `floor + 0.5` with a non-negative value: away
+        // from zero is one step up.
+        floor
+            .checked_add(1)
+            .ok_or_else(|| overflow("quantile rounding overflow"))
+    } else {
+        // Exact tie below zero (for example -0.5, whose floor is -1):
+        // away from zero is the floor itself.
+        Ok(floor)
+    }
+}
+
+/// An exact interpolated quantile before the single final rounding:
+/// the value is `(whole + fraction_num / 100) / 10^scale`, with
+/// `scale <= MAX_SCALE` and `0 <= fraction_num < 100 * 99`. Keeping the
+/// unrounded form lets [`quartiles`] subtract the exact quartiles and
+/// round the IQR once, instead of subtracting already-rounded values.
+#[derive(Debug, Clone, Copy)]
+struct ExactQuantile {
+    whole: i128,
+    scale: u32,
+    fraction_num: i128,
+}
+
+impl ExactQuantile {
+    fn exact(value: Decimal) -> Self {
+        Self {
+            whole: value.unscaled,
+            scale: value.scale,
+            fraction_num: 0,
+        }
+    }
+
+    /// Applies the one final rounding: the exact value needs scale
+    /// `scale + 2`, so the output scale is `min(scale + 2, MAX_SCALE)`
+    /// (checked), and only when that cap actually drops places
+    /// (`scale` is 17 or 18) is anything rounded, ties away from zero
+    /// like ordinary explicit rounding. At `scale <= 16` the result is
+    /// exact and no rounding occurs.
+    fn finish(self) -> Result<Decimal, StatsError> {
+        if self.fraction_num == 0 {
+            // An exact sample element (endpoint, whole rank, equal
+            // neighbours, singleton): return it as-is, never scaled
+            // up to `scale + 2` and never rounded.
+            return Ok(Decimal {
+                unscaled: self.whole,
+                scale: self.scale,
+            }
+            .normalize());
+        }
+        let exact_scale = self
+            .scale
+            .checked_add(2)
+            .ok_or_else(|| overflow("quantile output scale overflow"))?;
+        let output_scale = exact_scale.min(MAX_SCALE);
+        // `output_scale >= scale` always: it is `scale + 2` capped at
+        // 18, and `scale <= 18` for supported inputs.
+        let factor = pow10(output_scale - self.scale)?;
+        let base = self
+            .whole
+            .checked_mul(factor)
+            .ok_or_else(|| overflow("quantile scaling overflow"))?;
+        let numerator = self
+            .fraction_num
+            .checked_mul(factor)
+            .ok_or_else(|| overflow("quantile scaling overflow"))?;
+        let unscaled = round_add_fraction(base, numerator, 100)?;
+        Ok(Decimal {
+            unscaled,
+            scale: output_scale,
+        }
+        .normalize())
+    }
+}
+
+/// Exact interpolated quantile of an already sorted, non-empty sample
+/// whose values have passed [`check_supported_scales`].
 ///
 /// Rule (proposal for #386, not approved syntax): linear interpolation
 /// between closest ranks, the "type 7" convention. For percentile `p`
@@ -248,18 +397,27 @@ fn overflow(message: &str) -> StatsError {
 /// `x[lo] + (r / 100) * (x[lo + 1] - x[lo])`, or `x[n - 1]` when
 /// `p == 100`.
 ///
-/// Precision: the percentile input is a whole percent. The result is
-/// exact, with no rounding at all: aligning the two neighbouring values
-/// to a common scale `s` makes the result an integer count of
-/// `10^-(s + 2)`, so it is returned as a normalized [`Decimal`] whose
-/// scale is at most `s + 2`. All intermediates are checked `i128`
-/// operations; overflow fails atomically as uncatchable. No binary
-/// floating point is used anywhere.
+/// Precision, reconciled with ordinary Number: inputs must normalize
+/// to scale at most [`MAX_SCALE`] (18), the most an ordinary Number
+/// stores. Aligning the two neighbours to a common scale `s` makes the
+/// exact interpolated value an integer count of `10^-(s + 2)`, because
+/// the interpolation denominator 100 is a power of ten. So the result
+/// is returned exactly whenever `s + 2 <= 18`, and only when `s` is 17
+/// or 18 does the single final rounding apply, rounding once to 18
+/// places with ties away from zero. The output scale is computed with
+/// checked arithmetic and never exceeds 18, so every result is a value
+/// an ordinary Number can store. Endpoints and whole-rank results are
+/// exact sample elements and are never rounded. All intermediates are
+/// checked `i128` operations; overflow fails atomically as
+/// uncatchable. No binary floating point is used anywhere.
 ///
 /// This differs from [`percentile`], which keeps the approved
 /// nearest-rank rule and always returns an element of the sample. At
-/// `p == 50` this quantile agrees with [`median`].
-fn quantile_sorted(s: &[Decimal], p: u32) -> Result<Decimal, StatsError> {
+/// `p == 50` it agrees with the exact midpoint, and therefore with
+/// [`median`] in this prototype, whenever that midpoint fits in 18
+/// places; at neighbour scale 17 or 18 the final rounding above is the
+/// only difference.
+fn quantile_sorted(s: &[Decimal], p: u32) -> Result<ExactQuantile, StatsError> {
     if p > 100 {
         return Err(StatsError::new(
             StatsErrorKind::InvalidPercentile,
@@ -268,10 +426,10 @@ fn quantile_sorted(s: &[Decimal], p: u32) -> Result<Decimal, StatsError> {
     }
     let n = s.len();
     if p == 0 || n == 1 {
-        return Ok(s[0]);
+        return Ok(ExactQuantile::exact(s[0]));
     }
     if p == 100 {
-        return Ok(s[n - 1]);
+        return Ok(ExactQuantile::exact(s[n - 1]));
     }
     // h = (n - 1) * p / 100, kept as lo + r / 100 with 0 <= r < 100.
     // n is bounded by StatsLimits::max_items before sorting, and p <= 99
@@ -283,40 +441,48 @@ fn quantile_sorted(s: &[Decimal], p: u32) -> Result<Decimal, StatsError> {
     let lo = rank_num / 100;
     let r = (rank_num % 100) as i128;
     if r == 0 {
-        return Ok(s[lo]);
+        return Ok(ExactQuantile::exact(s[lo]));
     }
     let (a, b) = align(s[lo], s[lo + 1])?;
     if a == b {
-        return Ok(s[lo]);
+        return Ok(ExactQuantile::exact(s[lo]));
     }
     let scale = s[lo].scale.max(s[lo + 1].scale);
     let diff = b
         .checked_sub(a)
         .ok_or_else(|| overflow("quantile difference overflow"))?;
-    // Result = a + (r / 100) * diff at scale s
-    //        = (100 * a + r * diff) at scale s + 2, exactly.
-    let base = a
-        .checked_mul(100)
-        .ok_or_else(|| overflow("quantile scaling overflow"))?;
+    // Split the difference before multiplying by r: with
+    // diff = 100 * q + rem, the exact result at scale `scale` is
+    // a + r * q + (r * rem) / 100. Here r * q stays within the
+    // neighbour gap and r * rem < 100 * 100, so no intermediate is
+    // wider than the values themselves; the only scaling left is the
+    // checked final-rounding step in `finish`.
+    let q = diff / 100;
+    let rem = diff % 100;
     let step = r
-        .checked_mul(diff)
+        .checked_mul(q)
         .ok_or_else(|| overflow("quantile interpolation overflow"))?;
-    let unscaled = base
+    let whole = a
         .checked_add(step)
         .ok_or_else(|| overflow("quantile interpolation overflow"))?;
-    Ok(Decimal {
-        unscaled,
-        scale: scale + 2,
-    }
-    .normalize())
+    let fraction_num = r
+        .checked_mul(rem)
+        .ok_or_else(|| overflow("quantile interpolation overflow"))?;
+    Ok(ExactQuantile {
+        whole,
+        scale,
+        fraction_num,
+    })
 }
 
-/// Bounded exact quantile; see `quantile_sorted` for the rule.
+/// Bounded exact quantile; see `quantile_sorted` for the rule and the
+/// precision policy.
 ///
 /// The sample is copied and sorted under `limits` (item and step
 /// budgets), so the caller's order is preserved and work-limit or
 /// overflow failures are uncatchable, matching the other statistics
-/// in this prototype.
+/// in this prototype. An input needing more than [`MAX_SCALE`] places
+/// is a catchable [`StatsErrorKind::UnsupportedScale`] data error.
 pub fn quantile(values: &[Decimal], p: u32, limits: StatsLimits) -> Result<Decimal, StatsError> {
     if p > 100 {
         return Err(StatsError::new(
@@ -324,38 +490,83 @@ pub fn quantile(values: &[Decimal], p: u32, limits: StatsLimits) -> Result<Decim
             format!("percentile {p} out of bounds: expected 0..=100"),
         ));
     }
+    check_supported_scales(values)?;
     let s = sorted_copy(values, limits)?;
-    quantile_sorted(&s, p)
+    quantile_sorted(&s, p)?.finish()
 }
 
-fn subtract_exact(a: Decimal, b: Decimal) -> Result<Decimal, StatsError> {
-    let (x, y) = align(a, b)?;
-    let scale = a.scale.max(b.scale);
-    let diff = x
-        .checked_sub(y)
-        .ok_or_else(|| overflow("subtraction overflow"))?;
+/// The exact difference `third - first` of two unrounded quartiles,
+/// rounded once to at most [`MAX_SCALE`] places, ties away from zero.
+/// Subtracting the exact values (rather than the rounded quartiles) is
+/// what keeps the IQR to one final rounding; near the maximum scale
+/// the result can therefore differ by one unit in the last place from
+/// subtracting the two rounded quartiles shown alongside it.
+fn interquartile_range_exact(
+    first: ExactQuantile,
+    third: ExactQuantile,
+) -> Result<Decimal, StatsError> {
+    // Write each exact value as `high + low / 10^20`, where `high` is
+    // its integer part (floored) and `0 <= low < 10^20` plus the small
+    // interpolation fraction. The difference is then
+    // `(high3 - high1) + (low3 - low1) / 10^20`, and rounding it to
+    // scale 18 is one checked `round_add_fraction` by 100. Splitting
+    // this way means two large, close quartiles cancel in `high`
+    // instead of overflowing a common-scale coefficient.
+    fn split(value: ExactQuantile) -> Result<(i128, i128), StatsError> {
+        let unit = pow10(value.scale)?;
+        let high = value.whole.div_euclid(unit);
+        let rest = value.whole.rem_euclid(unit);
+        // rest < 10^scale, so rest * 10^(20 - scale) < 10^20.
+        let rest_scaled = rest
+            .checked_mul(pow10(20 - value.scale)?)
+            .ok_or_else(|| overflow("interquartile range scaling overflow"))?;
+        // fraction_num / (100 * 10^scale), expressed over 10^20.
+        let fraction_scaled = value
+            .fraction_num
+            .checked_mul(pow10(MAX_SCALE - value.scale)?)
+            .ok_or_else(|| overflow("interquartile range scaling overflow"))?;
+        let low = rest_scaled
+            .checked_add(fraction_scaled)
+            .ok_or_else(|| overflow("interquartile range scaling overflow"))?;
+        Ok((high, low))
+    }
+    let (high_first, low_first) = split(first)?;
+    let (high_third, low_third) = split(third)?;
+    let high_diff = high_third
+        .checked_sub(high_first)
+        .ok_or_else(|| overflow("interquartile range overflow"))?;
+    let base = high_diff
+        .checked_mul(pow10(MAX_SCALE)?)
+        .ok_or_else(|| overflow("interquartile range overflow"))?;
+    let low_diff = low_third
+        .checked_sub(low_first)
+        .ok_or_else(|| overflow("interquartile range overflow"))?;
+    let unscaled = round_add_fraction(base, low_diff, 100)?;
     Ok(Decimal {
-        unscaled: diff,
-        scale,
+        unscaled,
+        scale: MAX_SCALE,
     }
     .normalize())
 }
 
-/// First quartile, median, third quartile and interquartile range
-/// (`third - first`) in one bounded pass: the sample is sorted once
-/// under `limits`, then each quartile uses the exact interpolated
-/// rule documented on `quantile_sorted`.
+/// First quartile, median, third quartile and interquartile range in
+/// one bounded pass: the sample is sorted once under `limits`, then
+/// each quartile uses the exact interpolated rule documented on
+/// `quantile_sorted`. Each quartile is rounded once, at the end, to at
+/// most [`MAX_SCALE`] places; the interquartile range is the exact
+/// `third - first` difference of the unrounded quartiles, likewise
+/// rounded once, so it never accumulates two rounding errors.
 pub fn quartiles(values: &[Decimal], limits: StatsLimits) -> Result<Quartiles, StatsError> {
+    check_supported_scales(values)?;
     let s = sorted_copy(values, limits)?;
-    let first = quantile_sorted(&s, 25)?;
-    let median = quantile_sorted(&s, 50)?;
-    let third = quantile_sorted(&s, 75)?;
-    let interquartile_range = subtract_exact(third, first)?;
+    let first_exact = quantile_sorted(&s, 25)?;
+    let median_exact = quantile_sorted(&s, 50)?;
+    let third_exact = quantile_sorted(&s, 75)?;
     Ok(Quartiles {
-        first,
-        median,
-        third,
-        interquartile_range,
+        first: first_exact.finish()?,
+        median: median_exact.finish()?,
+        third: third_exact.finish()?,
+        interquartile_range: interquartile_range_exact(first_exact, third_exact)?,
     })
 }
 
