@@ -65,9 +65,13 @@ struct IndexedEdge {
     order: usize,
 }
 
-fn tick(left: &mut usize) -> Result<()> {
-    *left = left.checked_sub(1).ok_or(Error::Limit)?;
+fn charge(left: &mut usize, units: usize) -> Result<()> {
+    *left = left.checked_sub(units).ok_or(Error::Limit)?;
     Ok(())
+}
+
+fn tick(left: &mut usize) -> Result<()> {
+    charge(left, 1)
 }
 
 fn push<T>(v: &mut Vec<T>, x: T) -> Result<()> {
@@ -137,6 +141,7 @@ fn merge_sort_edges(edges: &mut Vec<IndexedEdge>, left: &mut usize) -> Result<()
     if n <= 1 {
         return Ok(());
     }
+    charge(left, n)?;
     let mut scratch = Vec::new();
     scratch.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     scratch.resize(n, edges[0]);
@@ -186,6 +191,7 @@ pub fn minimum_spanning_forest(
         return Err(Error::Limit);
     }
 
+    charge(&mut left, ids.len())?;
     let mut nodes = Vec::new();
     nodes
         .try_reserve_exact(ids.len())
@@ -201,6 +207,7 @@ pub fn minimum_spanning_forest(
     }
 
     let n = nodes.len();
+    charge(&mut left, n.checked_add(edges.len()).ok_or(Error::Limit)?)?;
     let mut seen_adj = filled(n, Vec::<usize>::new())?;
     let mut indexed_edges = Vec::new();
     indexed_edges
@@ -248,10 +255,10 @@ pub fn minimum_spanning_forest(
 
     merge_sort_edges(&mut indexed_edges, &mut left)?;
 
+    charge(&mut left, n.checked_mul(2).ok_or(Error::Limit)?)?;
     let mut parent = Vec::new();
     parent.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     for i in 0..n {
-        tick(&mut left)?;
         parent.push(i);
     }
     let mut rank = filled(n, 0usize)?;
@@ -286,6 +293,7 @@ pub fn minimum_spanning_forest(
     }
 
     // Group vertices and selected edges into deterministic components ordered by `ids`.
+    charge(&mut left, n)?;
     let mut root_to_comp = filled(n, None::<usize>)?;
     let mut components = Vec::<ComponentTree>::new();
 

@@ -303,3 +303,100 @@ fn enforces_tiny_budgets_and_bounds() {
         Err(Error::Limit)
     );
 }
+
+#[test]
+fn enforces_output_limits_on_components_vertices_and_isolated_vertices() {
+    // Three isolated vertices: 0 forest edges, 3 components, 3 isolated vertices.
+    let isolated = [1, 2, 3];
+    assert_eq!(
+        minimum_spanning_forest(
+            &isolated,
+            &[],
+            Limits {
+                output: 2,
+                ..default_limits()
+            }
+        ),
+        Err(Error::Limit)
+    );
+    let ok_isolated = minimum_spanning_forest(
+        &isolated,
+        &[],
+        Limits {
+            output: 3,
+            ..default_limits()
+        },
+    )
+    .unwrap();
+    assert_eq!(ok_isolated.component_count(), 3);
+    assert_eq!(ok_isolated.isolated_vertices, vec![1, 2, 3]);
+
+    // Connected 3-vertex tree: 2 forest edges, 1 component, 3 component vertices.
+    let connected_edges = [(1, 2, d("1")), (2, 3, d("2"))];
+    assert_eq!(
+        minimum_spanning_forest(
+            &isolated,
+            &connected_edges,
+            Limits {
+                output: 2,
+                ..default_limits()
+            }
+        ),
+        Err(Error::Limit)
+    );
+    let ok_connected = minimum_spanning_forest(
+        &isolated,
+        &connected_edges,
+        Limits {
+            output: 3,
+            ..default_limits()
+        },
+    )
+    .unwrap();
+    assert_eq!(ok_connected.component_count(), 1);
+    assert_eq!(ok_connected.components[0].vertices, vec![1, 2, 3]);
+
+    // Mixed: 1 edge, 3 components ({1,2}, {3}, {4}), 2 isolated vertices.
+    let mixed = [1, 2, 3, 4];
+    assert_eq!(
+        minimum_spanning_forest(
+            &mixed,
+            &[(1, 2, d("1"))],
+            Limits {
+                output: 2,
+                ..default_limits()
+            }
+        ),
+        Err(Error::Limit)
+    );
+    let ok_mixed = minimum_spanning_forest(
+        &mixed,
+        &[(1, 2, d("1"))],
+        Limits {
+            output: 3,
+            ..default_limits()
+        },
+    )
+    .unwrap();
+    assert_eq!(ok_mixed.component_count(), 3);
+    assert_eq!(ok_mixed.isolated_vertices, vec![3, 4]);
+}
+
+#[test]
+fn tiny_work_budgets_fail_before_preallocation() {
+    let nodes: Vec<u32> = (0..100).collect();
+    let edges: Vec<(u32, u32, Decimal)> = (0..99).map(|i| (i, i + 1, d("1"))).collect();
+
+    for work in [0, 1, 50, 100] {
+        let limits = Limits {
+            nodes: 100,
+            arcs: 200,
+            work,
+            output: 100,
+        };
+        assert_eq!(
+            minimum_spanning_forest(&nodes, &edges, limits),
+            Err(Error::Limit)
+        );
+    }
+}
