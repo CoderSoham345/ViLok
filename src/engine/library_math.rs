@@ -24,6 +24,8 @@ pub(super) fn signature(name: &str) -> Option<(Vec<Kind>, Kind)> {
         }
         "math.minimum" | "math.maximum" | "math.power" | "math.square_root"
         | "math.combinations" | "math.permutations" => (vec![Number, Number], Number),
+        // Catalog 1.2.0.
+        "math.percent_change" => (vec![Number, Number], Number),
         _ => return None,
     })
 }
@@ -78,6 +80,7 @@ pub(super) fn call(name: &str, args: Vec<Value>, budget: &EvalBudget) -> Result<
             a.round_down()
         }),
         "math.minimum" => Ok(Value::Number(a.min(b))),
+        "math.percent_change" => super::library_stats::percent_change(a, b),
         "math.maximum" => Ok(Value::Number(a.max(b))),
         "math.power" => power(a, b, budget),
         "math.square_root" => square_root(a, b, budget),
@@ -270,6 +273,27 @@ mod tests {
     fn data_error(name: &str, args: &[&str]) {
         let error = run(name, args).unwrap_err();
         assert!(error.skippable, "{name} {args:?}: {}", error.why);
+    }
+
+    #[test]
+    fn percent_change_is_exact_and_rejects_zero_start() {
+        ok("math.percent_change", &["80", "100"], "25");
+        ok("math.percent_change", &["100", "80"], "-20");
+        ok("math.percent_change", &["3", "4"], "33.3333333333");
+        ok("math.percent_change", &["2.50", "2.50"], "0");
+        ok("math.percent_change", &["-50", "-25"], "-50");
+        data_error("math.percent_change", &["0", "5"]);
+        // Wide intermediates: (new - old) * 100 would overflow a Number.
+        ok(
+            "math.percent_change",
+            &["100000000000000000", "200000000000000000"],
+            "100",
+        );
+        ok(
+            "math.percent_change",
+            &["-100000000000000000", "200000000000000000"],
+            "-300",
+        );
     }
 
     #[test]

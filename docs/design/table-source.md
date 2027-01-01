@@ -32,7 +32,7 @@ Tea
 1
 ```
 
-A table has a nonempty, fixed schema of unique lowercase column names and scalar kinds: text, ordinary exact Number, and boolean (yes/no). The prototype's Flag maps to the public boolean kind. A newly declared table has no rows. Each row supplies exactly one checked expression per column, in schema order. Use commas followed by spaces; bracket any expression containing an internal comma (such as a matrix cell). Empty schemas, wrong kinds/counts, unknown columns or mismatched schemas across branches are rejected before execution. Row positions start at one; deleting a row shifts later rows, and insertion always appends. Invalid or fractional row positions are recoverable data failures. Cell reads return independent scalar values, not mutable aliases. A table itself cannot be copied, compared, printed, passed to a task or nested in a collection. Sorting/filtering/grouping, CSV conversion and joins are separate work.
+A table has a nonempty, fixed schema of unique lowercase column names and scalar kinds: text, ordinary exact Number, and boolean (yes/no). The prototype's Flag maps to the public boolean kind. A newly declared table has no rows. Each row supplies exactly one checked expression per column, in schema order. Use commas followed by spaces; bracket any expression containing an internal comma (such as a matrix cell). Empty schemas, wrong kinds/counts, unknown columns or mismatched schemas across branches are rejected before execution. Unknown-column messages name both the table and the attempted column, and wrong-kind messages name the column, its declared kind and the supplied kind. Wrong row widths report the exact number of columns. Row positions start at one; deleting a row shifts later rows, and insertion always appends. Invalid numeric or fractional row positions are recoverable data failures; the runtime reports the requested position, current bounds or empty-table status, and the positive whole-number rule. A non-number position is rejected by the checker. Cell reads return independent scalar values, not mutable aliases. A table itself cannot be copied, compared, printed, passed to a task or nested in a collection. Sorting/filtering/grouping, CSV conversion and joins are separate work.
 
 Numbers are the existing exact Decimal values, not binary floating point or unrestricted decimal strings; the source adapter canonically renders and reads them from the prototype. No implicit BigDecimal conversion. All declarations, inserts and updates are validated before changing state; failed row mutations leave existing data and live counters unchanged.
 
@@ -47,3 +47,15 @@ cargo test --locked --no-default-features --features candidate-tables --test tab
 ```
 
 The normal playground uses the same parser/checker and runtime through WebAssembly.
+
+## Candidate: charge only for changed rows
+
+The default-off feature `candidate-table-costs` changes how much work an insert or update does and charges. It adds no syntax and changes no result. A long run can do more before it reaches the shared run budget.
+
+Rows are checked when they are written, and only checked code can write them. With the feature, inserting or updating does not read the other rows again. If a caller passes tighter limits than the retained rows are known to fit, the model scans them all, as it does without the feature.
+
+- **Insert:** one step per cell, one for the row and one per byte. When the row lists are full they move to twice the room, which costs two more steps per retained row. That moment is modeled, so it is the same on every platform. Removing rows keeps the room, and imported lists start full.
+- **Update:** the column names, one step per column, the requested name, the old bytes, the new bytes and one for the cell.
+- **Remove and read:** unchanged.
+
+Work is charged before the table changes.

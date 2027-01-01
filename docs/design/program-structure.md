@@ -166,6 +166,8 @@ prototype of labels and literal defaults. It does not change the interpreter.
 
 ## Several files (after version 1)
 
+The native CLI now supports [explicit host-selected task file composition](../explicit-project-composition.md). An opt-in prototype adds [host-named modules](../named-modules.md). The source-level import syntax below is still an unapproved proposal.
+
 ```text
 use tasks from "money.vilok"
 ```

@@ -1,0 +1,6 @@
+show "before"
+set values to nested numbers depth 2 from ((1, 2.5), (7))
+set selected to leaf at 1, 2 of values
+set amount to big decimal (text from selected)
+set extra to big decimal "0.000000000000000000001"
+show amount + extra

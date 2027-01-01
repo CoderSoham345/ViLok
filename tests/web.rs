@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use vilok::engine;
 use vilok::web::content::{self, EXAMPLES, LESSONS};
+use vilok::web::find::{self, Direction, Match};
 use vilok::web::highlight::{highlight_html, tokenize_line, tokenize_line_json};
 use vilok::web::lesson_progress::{
     ProgramSelection, clear_progress, count_completed, lesson_nav, plan_startup, resume_lesson_id,
@@ -917,6 +918,310 @@ fn contribute_page_guides_first_contribution_with_static_links_and_boundaries() 
     let _ = fs::remove_dir_all(&work);
 }
 
+fn utf16_slice(text: &str, start: u32, end: u32) -> String {
+    let units = text
+        .encode_utf16()
+        .skip(start as usize)
+        .take((end - start) as usize)
+        .collect::<Vec<_>>();
+    String::from_utf16(&units).unwrap()
+}
+
+fn match_ranges(text: &str, query: &str) -> Vec<(u32, u32, usize)> {
+    find::matches(text, query)
+        .into_iter()
+        .map(|m| (m.start, m.end, m.line))
+        .collect()
+}
+
+#[test]
+fn find_matches_empty_and_single_match_cases() {
+    assert!(find::matches("", "a").is_empty());
+    assert!(find::matches("", "").is_empty());
+    assert!(find::matches("some text", "").is_empty());
+    assert!(find::matches("some text", "missing").is_empty());
+    for (text, query, expected) in [
+        ("", "a", vec![]),
+        ("some text", "", vec![]),
+        ("some text", "missing", vec![]),
+        ("only one", "one", vec![(5, 8, 1)]),
+        ("one", "one", vec![(0, 3, 1)]),
+        ("abc", "abcd", vec![]),
+    ] {
+        assert_eq!(match_ranges(text, query), expected, "{text:?} / {query:?}");
+    }
+    let single = find::matches("only one", "one");
+    for direction in [Direction::Next, Direction::Previous] {
+        let selection = find::navigate(&single, None, direction).unwrap();
+        assert_eq!(
+            (
+                selection.index,
+                selection.total,
+                selection.start,
+                selection.end
+            ),
+            (0, 1, 5, 8)
+        );
+        assert_eq!(selection.label(), "1 of 1 · Line 1");
+        let active = find::navigate(&single, Some(5), direction).unwrap();
+        assert_eq!((active.index, active.start, active.end), (0, 5, 8));
+    }
+    assert!(find::navigate(&[], None, Direction::Next).is_none());
+    assert!(find::navigate(&[], Some(0), Direction::Previous).is_none());
+}
+
+#[test]
+fn find_matches_multiple_overlapping_and_case_insensitive() {
+    for (text, query, expected) in [
+        (
+            "apple banana apple orange apple",
+            "apple",
+            vec![(0, 5, 1), (13, 18, 1), (26, 31, 1)],
+        ),
+        (
+            "Apple apple APPLE",
+            "aPpLe",
+            vec![(0, 5, 1), (6, 11, 1), (12, 17, 1)],
+        ),
+        ("banana", "ana", vec![(1, 4, 1), (3, 6, 1)]),
+        ("aaaa", "aa", vec![(0, 2, 1), (1, 3, 1), (2, 4, 1)]),
+        (
+            "aaaaa",
+            "aa",
+            vec![(0, 2, 1), (1, 3, 1), (2, 4, 1), (3, 5, 1)],
+        ),
+    ] {
+        assert_eq!(match_ranges(text, query), expected, "{text:?} / {query:?}");
+        let matches = find::matches(text, query);
+        for found in &matches {
+            assert_eq!(
+                utf16_slice(text, found.start, found.end).to_lowercase(),
+                query.to_lowercase()
+            );
+        }
+    }
+    let repeated = find::matches("apple apple", "apple");
+    assert_eq!(repeated, find::matches("apple apple", "apple"));
+}
+
+#[test]
+fn find_navigation_wraps_both_directions_and_handles_stale_state() {
+    let matches = find::matches("apple banana apple orange apple", "apple");
+    let mut current = None;
+    let mut labels = Vec::new();
+    for direction in [
+        Direction::Next,
+        Direction::Next,
+        Direction::Next,
+        Direction::Next,
+        Direction::Previous,
+        Direction::Previous,
+        Direction::Previous,
+        Direction::Previous,
+    ] {
+        let selection = find::navigate(&matches, current, direction).unwrap();
+        current = Some(selection.start);
+        labels.push(selection.label());
+    }
+    assert_eq!(
+        labels,
+        [
+            "1 of 3 · Line 1",
+            "2 of 3 · Line 1",
+            "3 of 3 · Line 1",
+            "1 of 3 · Line 1",
+            "3 of 3 · Line 1",
+            "2 of 3 · Line 1",
+            "1 of 3 · Line 1",
+            "3 of 3 · Line 1",
+        ]
+    );
+
+    // Previous before any active match selects the last; next selects the first.
+    assert_eq!(
+        find::navigate(&matches, None, Direction::Previous)
+            .unwrap()
+            .start,
+        26
+    );
+    assert_eq!(
+        find::navigate(&matches, None, Direction::Next)
+            .unwrap()
+            .start,
+        0
+    );
+
+    // Alternating next and previous stays on a single match.
+    let first = find::navigate(&matches, None, Direction::Next).unwrap();
+    let second = find::navigate(&matches, Some(first.start), Direction::Next).unwrap();
+    let back = find::navigate(&matches, Some(second.start), Direction::Previous).unwrap();
+    assert_eq!((back.start, back.label()), (0, "1 of 3 · Line 1".into()));
+
+    // A stale offset that no longer identifies a match behaves as no active match.
+    assert_eq!(
+        find::navigate(&matches, Some(999), Direction::Next)
+            .unwrap()
+            .start,
+        0
+    );
+    assert_eq!(
+        find::navigate(&matches, Some(999), Direction::Previous)
+            .unwrap()
+            .start,
+        26
+    );
+
+    // Overlapping matches navigate in order and wrap.
+    let overlap = find::matches("banana", "ana");
+    let first = find::navigate(&overlap, None, Direction::Next).unwrap();
+    let second = find::navigate(&overlap, Some(first.start), Direction::Next).unwrap();
+    let wrapped = find::navigate(&overlap, Some(second.start), Direction::Next).unwrap();
+    assert_eq!((first.index, first.start, first.end), (0, 1, 4));
+    assert_eq!((second.index, second.start, second.end), (1, 3, 6));
+    assert_eq!((wrapped.index, wrapped.start, wrapped.end), (0, 1, 4));
+}
+
+#[test]
+fn find_matches_preserve_unicode_utf16_offsets() {
+    for (text, query, expected, slices) in [
+        (
+            "नमस्ते दुनिया नमस्ते",
+            "नमस्ते",
+            vec![(0, 6, 1), (14, 20, 1)],
+            vec!["नमस्ते", "नमस्ते"],
+        ),
+        (
+            "😀 apple 🚀 apple",
+            "apple",
+            vec![(3, 8, 1), (12, 17, 1)],
+            vec!["apple", "apple"],
+        ),
+        ("a😀a", "a😀a", vec![(0, 4, 1)], vec!["a😀a"]),
+        (
+            "日本語 日本",
+            "日本",
+            vec![(0, 2, 1), (4, 6, 1)],
+            vec!["日本", "日本"],
+        ),
+        (
+            "first\napple\nlast apple",
+            "apple",
+            vec![(6, 11, 2), (17, 22, 3)],
+            vec!["apple", "apple"],
+        ),
+        ("xa\nby", "a\nb", vec![(1, 4, 1)], vec!["a\nb"]),
+        ("\u{0130}", "i\u{0307}", vec![(0, 1, 1)], vec!["\u{0130}"]),
+        ("\u{0130}", "i", vec![], vec![]),
+        ("\u{1E9E}", "ß", vec![(0, 1, 1)], vec!["\u{1E9E}"]),
+    ] {
+        let found = find::matches(text, query);
+        assert_eq!(
+            found
+                .iter()
+                .map(|m| (m.start, m.end, m.line))
+                .collect::<Vec<_>>(),
+            expected,
+            "{text:?} / {query:?}"
+        );
+        for (found, expected_text) in found.iter().zip(slices) {
+            assert_eq!(utf16_slice(text, found.start, found.end), expected_text);
+            assert!(found.start < found.end);
+        }
+    }
+    let emoji = find::matches("😀 apple 🚀 apple", "apple");
+    let second = find::navigate(&emoji, Some(emoji[0].start), Direction::Next).unwrap();
+    assert_eq!(
+        utf16_slice("😀 apple 🚀 apple", second.start, second.end),
+        "apple"
+    );
+    assert_eq!(second.start, 12);
+    assert_eq!(second.label(), "2 of 2 · Line 1");
+}
+
+#[test]
+fn find_matches_treat_regex_characters_literally_and_handle_edits() {
+    let text = "a.b*c+d?[e](f){g}$h";
+    for query in [".", "*", "+", "?", "[", "]", "(", ")", "{", "}", "$"] {
+        let found = find::matches(text, query);
+        assert_eq!(found.len(), 1, "{query:?}");
+        let only = found[0];
+        assert_eq!(utf16_slice(text, only.start, only.end), query);
+    }
+    assert_eq!(
+        find::matches(text, "a.b*")
+            .into_iter()
+            .map(|m| utf16_slice(text, m.start, m.end))
+            .collect::<Vec<_>>(),
+        ["a.b*"]
+    );
+    assert!(find::matches(text, ".*").is_empty());
+
+    // Query changes use a fresh match set; stale active state is ignored.
+    let apples = find::matches("apple banana apple", "apple");
+    let active = find::navigate(&apples, None, Direction::Next).unwrap();
+    let bananas = find::matches("apple banana apple", "banana");
+    let changed = find::navigate(&bananas, Some(active.start), Direction::Next).unwrap();
+    assert_eq!((changed.start, changed.end), (6, 12));
+    assert_eq!(changed.label(), "1 of 1 · Line 1");
+
+    // Editing away the matched text yields no matches and no invalid selection.
+    let edited_text = "hello";
+    let edited = find::matches(edited_text, "apple");
+    assert!(edited.is_empty());
+    assert!(find::navigate(&edited, Some(active.start), Direction::Next).is_none());
+
+    // Editing text invalidates offsets: the same old offset no longer matches.
+    let edited = find::matches("new apple", "apple");
+    let found = find::navigate(&edited, Some(999), Direction::Next).unwrap();
+    assert_eq!(utf16_slice("new apple", found.start, found.end), "apple");
+    assert_eq!(found.start, 4);
+}
+
+#[test]
+fn find_navigation_distinguishes_valid_and_stale_offsets_without_panicking() {
+    let matches: Vec<Match> = find::matches("aaaa", "aa");
+    assert_eq!(matches.len(), 3);
+    for (current, direction, index, start) in [
+        (Some(0), Direction::Next, 1, 1),
+        (Some(0), Direction::Previous, 2, 2),
+        (Some(1), Direction::Next, 2, 2),
+        (Some(1), Direction::Previous, 0, 0),
+        (Some(2), Direction::Next, 0, 0),
+        (Some(2), Direction::Previous, 1, 1),
+    ] {
+        let selection = find::navigate(&matches, current, direction).unwrap();
+        assert_eq!(
+            (
+                selection.index,
+                selection.total,
+                selection.start,
+                selection.end
+            ),
+            (index, 3, start, start + 2)
+        );
+        assert_eq!(selection.label(), format!("{} of 3 · Line 1", index + 1));
+    }
+    for direction in [Direction::Next, Direction::Previous] {
+        let (index, start, end) = match direction {
+            Direction::Next => (0, 0, 2),
+            Direction::Previous => (2, 2, 4),
+        };
+        for stale in [None, Some(3), Some(999), Some(u32::MAX)] {
+            let selection = find::navigate(&matches, stale, direction).unwrap();
+            assert_eq!(
+                (
+                    selection.index,
+                    selection.total,
+                    selection.start,
+                    selection.end
+                ),
+                (index, 3, start, end)
+            );
+            assert_eq!(selection.label(), format!("{} of 3 · Line 1", index + 1));
+        }
+    }
+}
+
 #[test]
 fn playground_output_wrap_control_and_long_line_styles() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -1031,4 +1336,92 @@ fn playground_shortcuts_panel_exposes_existing_shortcuts_and_dismissal() {
     assert!(ui.contains("\"Cmd+Enter\""));
     assert!(ui.contains("\"Ctrl+Enter\""));
     assert!(ui.contains("set_shortcuts_open(false, true)"));
+}
+
+#[test]
+fn playground_phone_toolbar_has_large_targets_and_keeps_every_action() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
+    let css = fs::read_to_string(root.join("playground/src/styles.css"))
+        .unwrap()
+        .replace("\r\n", "\n");
+
+    // One rule set covers phones in portrait and on their side.
+    let phone = css
+        .split("@media (max-width: 480px), (max-width: 960px) and (max-height: 480px) {")
+        .nth(1)
+        .expect("phone layout rules")
+        .split("\n}")
+        .next()
+        .unwrap();
+    let rule = |selector: &str| {
+        phone
+            .split(&format!("\n  {selector} {{"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("missing phone rule: {selector}"))
+            .split('}')
+            .next()
+            .unwrap()
+    };
+    assert!(rule(".btn").contains("min-width: 44px;"));
+    assert!(rule(".btn").contains("min-height: 44px;"));
+    assert!(rule(".select").contains("min-height: 44px;"));
+    assert!(rule(".find-bar input").contains("min-height: 44px;"));
+
+    // The editor keeps usable space when the screen is short or zoomed.
+    assert!(rule(".workspace").contains("min-height: 280px;"));
+
+    // No toolbar action is hidden to make room.
+    assert!(!phone.contains("display: none"));
+    for id in [
+        "exampleSelect",
+        "checkBtn",
+        "runBtn",
+        "stopBtn",
+        "retryBtn",
+        "themeBtn",
+        "shortcutsBtn",
+        "settingsBtn",
+    ] {
+        assert!(html.contains(&format!("id=\"{id}\"")), "missing {id}");
+    }
+}
+
+#[test]
+fn docs_navigation_remains_reachable_without_overflow() {
+    let css = std::fs::read_to_string("website/src/styles.css").unwrap();
+    assert!(css.contains("overflow-wrap: anywhere;"));
+    assert!(css.contains("max-height: calc(100vh - 96px);"));
+    assert!(css.contains("overflow-y: auto;"));
+    assert!(
+        !css.contains(".docs-toc {\n    display: none;")
+            && !css.contains(".docs-toc {\r\n    display: none;"),
+        ".docs-toc must remain reachable on mobile and at 200% zoom"
+    );
+}
+
+#[test]
+fn playground_check_and_run_keep_focus_and_announce_results() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
+    let css = fs::read_to_string(root.join("playground/src/styles.css")).unwrap();
+    let ui = fs::read_to_string(root.join("web-ui/src/playground.rs")).unwrap();
+
+    // The terminal log is the single live region for status and results; the
+    // engine status badge stays visual only to avoid duplicate announcements.
+    assert!(html.contains("id=\"terminal\" class=\"terminal\" role=\"log\" aria-live=\"polite\""));
+    let status_tag = html
+        .split("id=\"engineStatus\"")
+        .nth(1)
+        .unwrap()
+        .split('>')
+        .next()
+        .unwrap();
+    assert!(!status_tag.contains("aria-live"));
+
+    // Check and Run stay focusable with aria-disabled while running and are
+    // still styled as unavailable.
+    assert!(ui.contains("btn.set_disabled(!ready && !running);"));
+    assert!(ui.contains("attr(&btn, \"aria-disabled\""));
+    assert!(css.contains(".btn[aria-disabled=\"true\"]"));
 }

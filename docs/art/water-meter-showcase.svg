@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 535" width="900" height="535" role="img" aria-labelledby="t d">
+<title id="t">ViLok water meter report: source and real terminal results</title>
+<desc id="d">Selected source excerpts from the seven-day water meter report show a typed table, exact decimal arithmetic, a bounded loop, task calls and conditional checks. With the documented example input the total is 575 litres, average 82.14 litres, median 95, peak day 2 at 120 litres, two days above target and 125 litres remaining.</desc>
+<defs><linearGradient id="accent"><stop stop-color="#60e0b2"/><stop offset="1" stop-color="#a797ed"/></linearGradient><style>
+text{font-family:ui-monospace,'SFMono-Regular',Consolas,monospace}.small{font:600 13px system-ui,'Segoe UI',sans-serif;letter-spacing:1.15px}.label{font:600 11px system-ui,'Segoe UI',sans-serif;letter-spacing:.8px}.value{font-size:21px;font-weight:600}.source{font-size:15px}
+@keyframes reveal{from{opacity:.25}to{opacity:1}}@media(prefers-reduced-motion:no-preference){.result{animation:reveal .45s ease-out both}.result2{animation-delay:.15s}.result3{animation-delay:.3s}.result4{animation-delay:.45s}.result5{animation-delay:.6s}.result6{animation-delay:.75s}}
+</style></defs>
+<rect x="1" y="1" width="898" height="533" rx="18" fill="#0e1925" stroke="#3f5965"/><path d="M18 1h864" stroke="url(#accent)" stroke-width="2"/>
+<text x="30" y="36" class="small" fill="#71e5bf">SOURCE / WATER-METER-REPORT.VILOK</text><text x="596" y="36" class="small" fill="#c6baff">TERMINAL / REPORT</text>
+<text x="30" y="56" class="label" fill="#94adbf">SELECTED LINES FROM THE FULL RUNNABLE APP</text><text x="596" y="56" class="label" fill="#94adbf">VERIFIED EXAMPLE OUTPUT</text>
+<path d="M30 65H540M596 65H871" stroke="#38505d"/>
+<g class="source"><text x="30" y="89" xml:space="preserve" fill="#ebf4f6"><tspan fill="#77e6c0">set</tspan> readings to table</text>
+<text x="30" y="109" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">column</tspan> day as number</text>
+<text x="30" y="129" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">column</tspan> used as number</text>
+<text x="30" y="149" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">column</tspan> over_target as number</text>
+<text x="30" y="169" xml:space="preserve" fill="#ebf4f6"><tspan fill="#77e6c0">end table</tspan></text>
+<text x="30" y="189" xml:space="preserve" fill="#718b9d">…</text>
+<text x="30" y="209" xml:space="preserve" fill="#ebf4f6"><tspan fill="#77e6c0">repeat</tspan> each day from 1 to 7</text>
+<text x="30" y="229" xml:space="preserve" fill="#718b9d">    …</text>
+<text x="30" y="249" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">set</tspan> usage to reading - previous</text>
+<text x="30" y="269" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">set</tspan> previous to reading</text>
+<text x="30" y="289" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">set</tspan> total to total + usage</text>
+<text x="30" y="309" xml:space="preserve" fill="#718b9d">    …</text>
+<text x="30" y="329" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">set</tspan> excess to excess_for using usage, target</text>
+<text x="30" y="349" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">if</tspan> excess is more than 0</text>
+<text x="30" y="369" xml:space="preserve" fill="#ebf4f6">        <tspan fill="#77e6c0">set</tspan> high_days to high_days + 1</text>
+<text x="30" y="389" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">end if</tspan></text>
+<text x="30" y="409" xml:space="preserve" fill="#ebf4f6">    <tspan fill="#77e6c0">add row</tspan> day, usage, excess to readings</text>
+<text x="30" y="429" xml:space="preserve" fill="#ebf4f6"><tspan fill="#77e6c0">end repeat</tspan></text>
+<text x="30" y="449" xml:space="preserve" fill="#718b9d">…</text>
+<text x="30" y="469" xml:space="preserve" fill="#ebf4f6"><tspan fill="#77e6c0">set</tspan> daily_average to average of daily</text>
+<text x="30" y="489" xml:space="preserve" fill="#ebf4f6"><tspan fill="#77e6c0">set</tspan> midpoint to median of daily</text></g>
+<path d="M550 264h32m-9-9 9 9-9 9" fill="none" stroke="url(#accent)" stroke-width="3" stroke-linecap="round"/>
+<g class="result result1"><rect x="596" y="73" width="275" height="60" rx="9" fill="#172d37"/><path d="M600 85v35" stroke="#76e0b9" stroke-width="4" stroke-linecap="round"/><text class="label" x="618" y="92" fill="#a9bed1">TOTAL LITRES</text><text class="value" x="618" y="117" fill="#85efd0">575</text></g>
+<g class="result result2"><rect x="596" y="142" width="275" height="60" rx="9" fill="#172d37"/><path d="M600 154v35" stroke="#b6a2ef" stroke-width="4" stroke-linecap="round"/><text class="label" x="618" y="161" fill="#a9bed1">AVERAGE LITRES / DAY</text><text class="value" x="618" y="186" fill="#c7b6ff">82.14</text></g>
+<g class="result result3"><rect x="596" y="211" width="275" height="60" rx="9" fill="#172d37"/><path d="M600 223v35" stroke="#76e0b9" stroke-width="4" stroke-linecap="round"/><text class="label" x="618" y="230" fill="#a9bed1">MEDIAN DAILY LITRES</text><text class="value" x="618" y="255" fill="#85efd0">95</text></g>
+<g class="result result4"><rect x="596" y="280" width="275" height="60" rx="9" fill="#172d37"/><path d="M600 292v35" stroke="#b6a2ef" stroke-width="4" stroke-linecap="round"/><text class="label" x="618" y="299" fill="#a9bed1">PEAK DAY</text><text class="value" x="618" y="324" fill="#c7b6ff">2 · 120 L</text></g>
+<g class="result result5"><rect x="596" y="349" width="275" height="60" rx="9" fill="#172d37"/><path d="M600 361v35" stroke="#76e0b9" stroke-width="4" stroke-linecap="round"/><text class="label" x="618" y="368" fill="#a9bed1">DAYS ABOVE TARGET</text><text class="value" x="618" y="393" fill="#85efd0">2</text></g>
+<g class="result result6"><rect x="596" y="418" width="275" height="60" rx="9" fill="#172d37"/><path d="M600 430v35" stroke="#b6a2ef" stroke-width="4" stroke-linecap="round"/><text class="label" x="618" y="437" fill="#a9bed1">WEEKLY ALLOWANCE LEFT</text><text class="value" x="618" y="462" fill="#c7b6ff">125 L</text></g>
+<text x="30" y="515" class="label" fill="#94adbf">TYPED TABLES · LOOPS · CHECKED TASKS · EXACT NUMERIC STATISTICS</text>
+</svg>

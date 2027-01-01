@@ -1,0 +1,102 @@
+note Offline planning for a van with a user-selected total payload cap.
+note This greedy planner loads whole parcels in arrival order, not an optimum.
+note All weights are kilograms; no rate quotes or real loading instructions.
+show "PARCEL DISPATCH PLANNER"
+show "Available payload capacity in kilograms (0.1 to 100000):"
+ask for a number as capacity
+repeat while capacity is less than 0.1 or capacity is more than 100000
+    show "Enter capacity between 0.1 and 100000."
+    ask for a number as capacity
+end repeat
+show "Number of parcels (1 to 20, whole number):"
+ask for a number as parcels
+set whole_count to round parcels to 0 places
+repeat while parcels is not whole_count or parcels is less than 1 or parcels is more than 20
+    show "Enter a whole number between 1 and 20."
+    ask for a number as parcels
+    set whole_count to round parcels to 0 places
+end repeat
+
+set manifest to table
+    column route_name as text
+    column kilos as number
+    column result as text
+end table
+set route_totals to an empty dictionary of number
+set route_counts to an empty dictionary of number
+set loaded_weight to 0
+set loaded_count to 0
+set deferred_weight to 0
+set deferred_count to 0
+repeat each parcel_number from 1 to parcels
+    show "Parcel" with parcel_number with "destination:"
+    ask for text as destination
+    set destination to trimmed destination
+    repeat while destination is ""
+        show "Enter a nonempty destination."
+        ask for text as destination
+        set destination to trimmed destination
+    end repeat
+    show "Parcel weight in kilograms:"
+    ask for a number as weight
+    repeat while weight is less than 0.01 or weight is more than 100000
+        show "Enter weight between 0.01 and 100000."
+        ask for a number as weight
+    end repeat
+    set remaining to capacity - loaded_weight
+    if weight is at most remaining
+        set loaded_weight to loaded_weight + weight
+        set loaded_count to loaded_count + 1
+        add row destination, weight, "loaded" to manifest
+        set route_weight to 0
+        set route_count to 0
+        try
+            set route_weight to value of key destination in route_totals
+            set route_count to value of key destination in route_counts
+        otherwise
+            note First accepted parcel for this destination.
+            set route_weight to 0
+            set route_count to 0
+        end try
+        set key destination of route_totals to route_weight + weight
+        set key destination of route_counts to route_count + 1
+    otherwise
+        set deferred_weight to deferred_weight + weight
+        set deferred_count to deferred_count + 1
+        add row destination, weight, "deferred" to manifest
+    end if
+end repeat
+
+show "DISPATCH MANIFEST"
+set row_count to rows of manifest
+repeat each index from 1 to row_count
+    set route_name to cell route_name of row index of manifest
+    set kilos to cell kilos of row index of manifest
+    set result to cell result of row index of manifest
+    show "Parcel" with index with route_name with kilos with "kg:" with result
+end repeat
+show "ACCEPTED BY DESTINATION"
+if loaded_count is 0
+    show "No parcels loaded."
+otherwise
+    set routes to keys of route_totals
+    for each route in routes
+        set route_weight to value of key route in route_totals
+        set route_count to value of key route in route_counts
+        show route with "parcels:" with route_count with "kg:" with route_weight
+    end for
+end if
+set remaining to capacity - loaded_weight
+set utilization to percent_used using loaded_weight, capacity
+show "Loaded parcels:" with loaded_count
+show "Loaded kilograms:" with loaded_weight
+show "Deferred parcels:" with deferred_count
+show "Deferred kilograms:" with deferred_weight
+show "Remaining capacity:" with remaining with "kg"
+show "Capacity used:" with utilization with "%"
+
+task percent_used using loaded as number, limit as number
+    set ratio to loaded / limit
+    set percentage to ratio * 100
+    give back round percentage to 2 places
+end task

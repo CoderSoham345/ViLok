@@ -1,8 +1,13 @@
 //! Synthetic, single-window experiment. Not linked by the ViLok runtime.
-use vilok::decimal::Decimal;
+use std::io::Cursor;
+use vilok::{budget::Budgets, decimal::Decimal, engine};
 
 pub const MAX_CONTROLS: usize = 32;
 pub const MAX_TEXT_BYTES: usize = 512;
+pub const MAX_BINDING_INPUTS: usize = 8;
+/// Explicit stdout marker separating `ask` prompts from the single result
+/// payload emitted by a ViLok program bound via `Action::RunVilok`.
+pub const RESULT_MARKER: &str = "---VILOK-RESULT---";
 // One pass over controls, plus a fixed-size handler. Reset on each event.
 const EVENT_STEPS: usize = MAX_CONTROLS + 8;
 
@@ -11,9 +16,30 @@ pub struct Id(pub u8);
 
 #[derive(Clone, Copy)]
 pub enum Action {
-    Greet { name: Id, output: Id },
-    Add { a: Id, b: Id, output: Id },
-    Subtract { a: Id, b: Id, output: Id },
+    Greet {
+        name: Id,
+        output: Id,
+    },
+    Add {
+        a: Id,
+        b: Id,
+        output: Id,
+    },
+    Subtract {
+        a: Id,
+        b: Id,
+        output: Id,
+    },
+    /// Bounded, reusable bridge: executes checked ViLok source under fixed host
+    /// budgets, feeding an optional constant mode line plus up to
+    /// `MAX_BINDING_INPUTS` typed control values on stdin and writing the final
+    /// stdout value into `output`.
+    RunVilok {
+        source: &'static str,
+        mode: Option<&'static str>,
+        inputs: &'static [Id],
+        output: Id,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +67,7 @@ pub enum Error {
     WrongKind(Id),
     Disabled(Id),
     InvalidNumber(Id),
+    InvalidProgram,
     Arithmetic,
     TextTooLong,
     Budget,
@@ -157,6 +184,25 @@ impl Window {
                 check(a, |k| matches!(k, Kind::NumberBox))?;
                 check(b, |k| matches!(k, Kind::NumberBox))?;
                 check(output, |k| matches!(k, Kind::NumberOutput))
+            }
+            Action::RunVilok {
+                source,
+                inputs,
+                output,
+                ..
+            } => {
+                if inputs.len() > MAX_BINDING_INPUTS {
+                    return Err(Error::InvalidProgram);
+                }
+                for &id in inputs {
+                    check(id, |k| matches!(k, Kind::NumberBox | Kind::TextBox))?;
+                }
+                check(output, |k| {
+                    matches!(k, Kind::NumberOutput | Kind::TextOutput)
+                })?;
+                engine::check_with_budgets(source, &Budgets::default())
+                    .map_err(|_| Error::InvalidProgram)?;
+                Ok(())
             }
         }
     }
@@ -295,6 +341,60 @@ impl Window {
                     Value::Number(result.map_err(|_| Error::Arithmetic)?),
                 )
             }
+            Action::RunVilok {
+                source,
+                mode,
+                inputs,
+                output,
+            } => {
+                let budgets = Budgets::default();
+                let program = engine::check_with_budgets(source, &budgets)
+                    .map_err(|_| Error::InvalidProgram)?;
+                let mut stdin = String::new();
+                if let Some(m) = mode {
+                    stdin.push_str(m);
+                    stdin.push('\n');
+                }
+                for &id in inputs {
+                    match self.value(id)? {
+                        Value::NumberInput { parsed, .. } => {
+                            let x = parsed.ok_or(Error::InvalidNumber(id))?;
+                            stdin.push_str(&x.to_string());
+                            stdin.push('\n');
+                        }
+                        Value::Text(s) => {
+                            if s.contains(['\n', '\r']) {
+                                return Err(Error::TextTooLong);
+                            }
+                            stdin.push_str(s);
+                            stdin.push('\n');
+                        }
+                        _ => return Err(Error::WrongKind(id)),
+                    }
+                }
+                let mut reader = Cursor::new(stdin.into_bytes());
+                let mut stdout = Vec::new();
+                program
+                    .run_with_budgets(&mut reader, &mut stdout, &budgets)
+                    .map_err(|_| Error::Arithmetic)?;
+                let text = String::from_utf8(stdout).map_err(|_| Error::Arithmetic)?;
+                let payload = extract_vilok_result(&text)?;
+                let out_kind = self.controls[self.index(output)?].kind;
+                let value = match out_kind {
+                    Kind::NumberOutput => {
+                        let result = Decimal::parse(payload).map_err(|_| Error::Arithmetic)?;
+                        Value::Number(result)
+                    }
+                    Kind::TextOutput => {
+                        if payload.len() > MAX_TEXT_BYTES {
+                            return Err(Error::TextTooLong);
+                        }
+                        Value::Text(payload.to_owned())
+                    }
+                    _ => return Err(Error::WrongKind(output)),
+                };
+                (output, value)
+            }
         };
         let i = self.index(output)?;
         self.controls[i].value = value;
@@ -305,6 +405,36 @@ impl Window {
 fn charge(steps: &mut usize, cost: usize) -> Result<(), Error> {
     *steps = steps.checked_sub(cost).ok_or(Error::Budget)?;
     Ok(())
+}
+
+/// Extracts the exact result payload emitted after [`RESULT_MARKER`], stripping
+/// only the single trailing newline written by `show` (preserving colons,
+/// leading/trailing whitespace, empty strings, and even literal occurrences of
+/// `RESULT_MARKER` inside user text verbatim).
+///
+/// Contract: a bound ViLok program must not `show` anything before
+/// `RESULT_MARKER`; `ask` prompts alone only emit `[a-z_]+: ` identifier names
+/// and cannot contain the marker. A program that echoes user text prior to the
+/// marker could have its in-band boundary spoofed by that input (a dedicated
+/// out-of-band engine result channel would remove this contract).
+fn extract_vilok_result(stdout: &str) -> Result<&str, Error> {
+    let mut offset = 0;
+    while let Some(rel) = stdout[offset..].find(RESULT_MARKER) {
+        let after = offset + rel + RESULT_MARKER.len();
+        let rest = if let Some(r) = stdout[after..].strip_prefix("\r\n") {
+            r
+        } else if let Some(r) = stdout[after..].strip_prefix('\n') {
+            r
+        } else {
+            offset = after;
+            continue;
+        };
+        return rest
+            .strip_suffix("\r\n")
+            .or_else(|| rest.strip_suffix('\n'))
+            .ok_or(Error::Arithmetic);
+    }
+    Err(Error::Arithmetic)
 }
 
 #[cfg(test)]

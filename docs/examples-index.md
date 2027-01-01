@@ -27,6 +27,7 @@ interpreter but not yet approved as stable language behavior.
 | [shopping.vilok](../examples/shopping.vilok) | Stable | Shopping totals and customer input |
 | [student-marks.vilok](../examples/student-marks.vilok) | Candidate ([decisions](decisions.md)) | Numeric list summaries and sorting |
 | [task-composition.vilok](../examples/task-composition.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition |
+| [task-order.vilok](../examples/task-order.vilok) | Stable ([guide](guide.md)) | Map and filter with tasks written later in the file |
 | [task-list-calculator.vilok](../examples/task-list-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate tasks with list inputs |
 | [text-tidy.vilok](../examples/text-tidy.vilok) | Stable | Text cleanup, split, join and search |
 | [try-basics.vilok](../examples/try-basics.vilok) | Stable ([specification](specification.md)) | Approved `try` failure handling |
@@ -38,11 +39,13 @@ interpreter but not yet approved as stable language behavior.
 | [restaurant-billing.vilok](../examples/restaurant-billing.vilok) | Stable | Subtotal, tax and total |
 | [room-paint-calculator.vilok](../examples/room-paint-calculator.vilok) | Stable | Explicit units, decimal arithmetic, rounding and paint quantity calculation |
 | [word-frequency.vilok](../examples/word-frequency.vilok) | Candidate ([decisions](decisions.md)) | Splitting and counting list values |
+| [workshop-attendees.vilok](../examples/workshop-attendees.vilok) | Stable ([sets](sets.md)) | Unique workshop attendees with a scalar set |
 | [todo-list.vilok](../examples/todo-list.vilok) | Candidate ([decisions](decisions.md)) | Adding, replacing and removing list items |
 | [payroll-demo.vilok](../examples/payroll-demo.vilok) | Candidate ([decisions](decisions.md)) | Fictional payroll records and deductions |
 | [interactive-calculator.vilok](../examples/interactive-calculator.vilok) | Candidate ([decisions](decisions.md)) | Candidate task composition and reusable arithmetic |
 | [measurement-conversion.vilok](../examples/measurement-conversion.vilok) | Stable | Fixed tuple returned by a task and atomic unpack of a number and unit |
 | [stock-count.vilok](../examples/stock-count.vilok) | Stable | Typed number dictionary, key replacement, insertion order and missing-key handling |
+| [network-route-planning.vilok](../examples/candidates/network-route-planning.vilok) | Candidate (`candidate-graph-library`) | Directed route planning, breadth-first and weighted paths, degree and weak components |
 
 ### Try the recipe scaling example
 
@@ -110,3 +113,12 @@ Eraser is not in stock.
 - [Immutable nested values](design/nested-values-preview.vilok) — ragged typed groups and one-based paths.
 - [BigDecimal](../examples/candidates/big-decimal.vilok) — exact high precision and explicit rounding.
 - [Combined collections and BigDecimal](../examples/candidates/combined-source-preview.vilok) — all three and approved numeric statistics. Historical file names are retained for compatibility.
+
+## `workshop-attendees.vilok` sample output
+
+```text
+set of text ["Asha", "Ravi", "Meera"]
+3
+yes
+set of text ["Asha", "Ravi", "Meera"]
+```

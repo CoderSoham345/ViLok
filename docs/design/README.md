@@ -27,10 +27,12 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | [Typed tables](table-source.md) | Approved table columns, ordered rows, checked cell reads and mutations |
 | [Typed dictionaries](bounded-dictionaries.md) | Approved text-key lookup, checked updates and ordered key snapshots |
 | [BigDecimal](big-decimal.md) | Approved separate bounded high-precision decimal kind |
-| [Library extension 1.1.0](library-extension.md) | Candidate `math`, `stats` and extra `text` library functions behind an opt-in feature |
+| [Library extension 1.1.0](library-extension.md) | Eight `math`, `stats` and `text` library functions on with the pure library enabled; sixteen that repeat core wording behind an opt-in feature |
+| [Library catalog 1.2.0](library-catalog-1-2.md) | Thirteen additional approved text, statistics and math calls with the pure library enabled; older aliases remain opt-in |
 | [Program structure](program-structure.md) | Notes, tasks, private names, several files, add-ons |
 | [Error handling](error-handling.md) | Message shape, `try` / `otherwise`, when to retry, and the candidate `try` implementation |
 | [Structured failure](structured-failure.md) | Failure classes, `try`/`otherwise` semantics and the engine-integration path |
+| [Closing steps](closing-steps.md) | Proposal for saving typed records before a run reaches its step limit |
 | [Permission language](permission-language.md) | `allow` lines, approval screens, risky steps |
 | [Read-only capability proof](read-only-capability-proof.md) | Strengthened policy, threat matrix, native Windows evidence, comparison and go/no-go criteria |
 | [Text operations](text-operations.md) | Approved text operations plus proposed trim, replace, split, join and substring forms |
@@ -40,7 +42,8 @@ Everything in this folder is a **proposal** waiting for Sajid, except what [deci
 | [Next language package](next-language-package.md) | Constants, ranges, lists of records, `repeat while`, optional values and modules |
 | [Desktop apps](desktop-apps.md) | Windows, boxes, buttons, `when` |
 | [Schedule interval merging](interval-merge.md) | Isolated half-open date/time interval union proposal |
-| [Moving-window aggregates](moving-window-aggregates.md) | Bounded exact sliding sums, moving averages, and cumulative sums proposal |
+| [Moving-window aggregates](moving-window-aggregates.md) | Bounded exact aggregates; three approved 1.2.0 qualified calls, separate proposed natural wording |
+| [Exact histogram](exact-histogram.md) | Isolated exact counts between listed bin boundaries, with values outside them kept |
 | [AI generation rules](ai-generation-rules.md) | Rules, common mistakes and evaluation tasks for AI-written ViLok |
 | [Roadmap](language-roadmap.md) | Feature scores and build order |
 | [Decisions needed](decisions-needed.md) | Questions and recorded outcomes |

@@ -24,10 +24,11 @@ How each conversion works:
 
 No unit is a displayed column. A tab counts as 1. A letter with a separate combining accent counts as 2. For example, in `show "😀" with 1` the word `with` starts at byte 12, reader column 10 and editor character 10.
 
-Three edges to know:
+Four edges to know:
 
 - A byte order mark takes 3 bytes and 1 UTF-16 unit on the first editor line. Reader columns skip it. An editor that removes the mark must send the text it kept.
 - A lone CR ends a line in LSP but is only a space in ViLok. Editor lines are therefore counted separately.
+- A CRLF is one line ending. The offset between its CR and LF has the same reader and editor position as the CR: the end of that line's content. In `show 1` followed by CRLF, bytes 6 and 7 are both reader column 7 and editor character 6, and byte 8 starts the next line. Only the computed position moves: a stored span keeps its exact bytes, so converting that position back gives the CR, not the original offset.
 - After a final line ending, editors show one more empty row. Both positions can point there, but it is not a ViLok line.
 
 ## What the prototype maps
