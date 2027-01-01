@@ -132,10 +132,132 @@ fn bounded_aggregation_caps_tasks_and_events() {
         max_paths: 2,
         max_events: 5,
         max_depth: 4,
+        ..ReportLimits::default()
     };
     let report = build_task_perf_report(&events, false, limits);
     assert!(report.truncated);
     assert_eq!(report.events_processed, 5);
     assert_eq!(report.tasks.len(), 2);
     assert_eq!(report.call_paths.len(), 2);
+}
+
+#[test]
+fn depth_limit_stops_before_corrupting_parent_with_same_name_child() {
+    let events = vec![
+        TaskTraceEvent::Enter {
+            task_name: "work".to_string(),
+        },
+        TaskTraceEvent::Step { count: 2 },
+        TaskTraceEvent::Enter {
+            task_name: "work".to_string(),
+        },
+        TaskTraceEvent::Step { count: 9 },
+        TaskTraceEvent::Exit {
+            task_name: "work".to_string(),
+        },
+        TaskTraceEvent::Step { count: 4 },
+        TaskTraceEvent::Exit {
+            task_name: "work".to_string(),
+        },
+    ];
+    let limits = ReportLimits {
+        max_depth: 1,
+        ..ReportLimits::default()
+    };
+    let report = build_task_perf_report(&events, false, limits);
+
+    assert!(report.truncated);
+    assert_eq!(report.events_processed, 2);
+    assert_eq!(report.unclosed_frames, 1);
+    assert_eq!(report.total_steps, 2);
+    assert_eq!(report.tasks[0].task_name, "work");
+    assert_eq!(report.tasks[0].call_count, 1);
+    assert_eq!(report.tasks[0].inclusive_steps, 2);
+    assert_eq!(report.tasks[0].exclusive_steps, 2);
+}
+
+#[test]
+fn name_and_path_byte_limits_truncate_cleanly() {
+    let overlong_name = vec![TaskTraceEvent::Enter {
+        task_name: "x".repeat(17),
+    }];
+    let name_report = build_task_perf_report(
+        &overlong_name,
+        false,
+        ReportLimits {
+            max_name_bytes: 16,
+            ..ReportLimits::default()
+        },
+    );
+    assert!(name_report.truncated);
+    assert_eq!(name_report.events_processed, 0);
+    assert!(name_report.tasks.is_empty());
+
+    let deep_path = vec![
+        TaskTraceEvent::Enter {
+            task_name: "alpha".to_string(),
+        },
+        TaskTraceEvent::Enter {
+            task_name: "bravo".to_string(),
+        },
+    ];
+    let path_report = build_task_perf_report(
+        &deep_path,
+        false,
+        ReportLimits {
+            max_path_bytes: 8,
+            ..ReportLimits::default()
+        },
+    );
+    assert!(path_report.truncated);
+    assert_eq!(path_report.events_processed, 1);
+    assert_eq!(path_report.tasks.len(), 1);
+}
+
+#[test]
+fn delimiter_containing_names_do_not_collide_in_call_paths() {
+    let events = vec![
+        TaskTraceEvent::Enter {
+            task_name: "a>b".to_string(),
+        },
+        TaskTraceEvent::Enter {
+            task_name: "c".to_string(),
+        },
+        TaskTraceEvent::Step { count: 3 },
+        TaskTraceEvent::Exit {
+            task_name: "c".to_string(),
+        },
+        TaskTraceEvent::Exit {
+            task_name: "a>b".to_string(),
+        },
+        TaskTraceEvent::Enter {
+            task_name: "a".to_string(),
+        },
+        TaskTraceEvent::Enter {
+            task_name: "b>c".to_string(),
+        },
+        TaskTraceEvent::Step { count: 5 },
+        TaskTraceEvent::Exit {
+            task_name: "b>c".to_string(),
+        },
+        TaskTraceEvent::Exit {
+            task_name: "a".to_string(),
+        },
+    ];
+
+    let report = build_task_perf_report(&events, false, ReportLimits::default());
+    assert!(!report.truncated);
+    assert_eq!(report.call_paths.len(), 4);
+    assert!(
+        report
+            .call_paths
+            .iter()
+            .any(|p| p.path_segments == ["a>b", "c"] && p.inclusive_steps == 3)
+    );
+    assert!(
+        report
+            .call_paths
+            .iter()
+            .any(|p| p.path_segments == ["a", "b>c"] && p.inclusive_steps == 5)
+    );
 }

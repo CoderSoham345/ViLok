@@ -12,6 +12,8 @@ pub const DEFAULT_MAX_EVENTS: usize = 4_096;
 pub const DEFAULT_MAX_DEPTH: usize = 64;
 pub const DEFAULT_MAX_TASKS: usize = 128;
 pub const DEFAULT_MAX_PATHS: usize = 256;
+pub const DEFAULT_MAX_NAME_BYTES: usize = 64;
+pub const DEFAULT_MAX_PATH_BYTES: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReportLimits {
@@ -19,6 +21,8 @@ pub struct ReportLimits {
     pub max_depth: usize,
     pub max_tasks: usize,
     pub max_paths: usize,
+    pub max_name_bytes: usize,
+    pub max_path_bytes: usize,
 }
 
 impl Default for ReportLimits {
@@ -28,6 +32,8 @@ impl Default for ReportLimits {
             max_depth: DEFAULT_MAX_DEPTH,
             max_tasks: DEFAULT_MAX_TASKS,
             max_paths: DEFAULT_MAX_PATHS,
+            max_name_bytes: DEFAULT_MAX_NAME_BYTES,
+            max_path_bytes: DEFAULT_MAX_PATH_BYTES,
         }
     }
 }
@@ -51,7 +57,10 @@ pub struct TaskPerfSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallPathSummary {
+    /// Human-readable path joined with `>`. Aggregation uses `path_segments`
+    /// so task names containing `>` never collide.
     pub path: String,
+    pub path_segments: Vec<String>,
     pub call_count: u64,
     pub inclusive_steps: u64,
 }
@@ -69,7 +78,8 @@ pub struct TaskPerfReport {
 
 struct ActiveFrame {
     task_name: String,
-    path_key: String,
+    path_key: Vec<String>,
+    path_bytes: usize,
     exclusive_steps: u64,
     inclusive_steps: u64,
 }
@@ -82,7 +92,7 @@ pub fn build_task_perf_report(
 ) -> TaskPerfReport {
     let mut stack: Vec<ActiveFrame> = Vec::new();
     let mut task_stats: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
-    let mut path_stats: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut path_stats: BTreeMap<Vec<String>, (u64, u64)> = BTreeMap::new();
     let mut total_steps = 0u64;
     let mut error_events = 0u64;
     let mut events_processed = 0usize;
@@ -93,18 +103,32 @@ pub fn build_task_perf_report(
             truncated = true;
             break;
         }
-        events_processed += 1;
         match event {
             TaskTraceEvent::Enter { task_name } => {
-                if stack.len() >= limits.max_depth {
+                // Stop scanning at the first depth or byte-cap violation so suppressed child
+                // steps or nested same-name exits can never corrupt retained parent frames.
+                if stack.len() >= limits.max_depth || task_name.len() > limits.max_name_bytes {
                     truncated = true;
-                    continue;
+                    break;
                 }
-                let path_key = if let Some(parent) = stack.last() {
-                    format!("{}>{}", parent.path_key, task_name)
+                let next_path_bytes = if let Some(parent) = stack.last() {
+                    parent
+                        .path_bytes
+                        .saturating_add(1)
+                        .saturating_add(task_name.len())
                 } else {
-                    task_name.clone()
+                    task_name.len()
                 };
+                if next_path_bytes > limits.max_path_bytes {
+                    truncated = true;
+                    break;
+                }
+                events_processed += 1;
+                let mut path_key = stack
+                    .last()
+                    .map(|parent| parent.path_key.clone())
+                    .unwrap_or_default();
+                path_key.push(task_name.clone());
                 if task_stats.contains_key(task_name) || task_stats.len() < limits.max_tasks {
                     let entry = task_stats.entry(task_name.clone()).or_insert((0, 0, 0));
                     entry.0 = entry.0.saturating_add(1);
@@ -120,11 +144,13 @@ pub fn build_task_perf_report(
                 stack.push(ActiveFrame {
                     task_name: task_name.clone(),
                     path_key,
+                    path_bytes: next_path_bytes,
                     exclusive_steps: 0,
                     inclusive_steps: 0,
                 });
             }
             TaskTraceEvent::Step { count } => {
+                events_processed += 1;
                 total_steps = total_steps.saturating_add(*count);
                 if let Some(top) = stack.last_mut() {
                     top.exclusive_steps = top.exclusive_steps.saturating_add(*count);
@@ -134,6 +160,7 @@ pub fn build_task_perf_report(
                 }
             }
             TaskTraceEvent::Exit { task_name } => {
+                events_processed += 1;
                 if stack.last().is_some_and(|f| f.task_name == *task_name) {
                     if let Some(frame) = stack.pop() {
                         record_frame(&frame, &mut task_stats, &mut path_stats);
@@ -144,6 +171,7 @@ pub fn build_task_perf_report(
                 }
             }
             TaskTraceEvent::Error => {
+                events_processed += 1;
                 error_events = error_events.saturating_add(1);
             }
         }
@@ -176,17 +204,20 @@ pub fn build_task_perf_report(
 
     let mut call_paths: Vec<CallPathSummary> = path_stats
         .into_iter()
-        .map(|(path, (call_count, inclusive_steps))| CallPathSummary {
-            path,
-            call_count,
-            inclusive_steps,
-        })
+        .map(
+            |(path_segments, (call_count, inclusive_steps))| CallPathSummary {
+                path: path_segments.join(">"),
+                path_segments,
+                call_count,
+                inclusive_steps,
+            },
+        )
         .collect();
     call_paths.sort_by(|a, b| {
         b.inclusive_steps
             .cmp(&a.inclusive_steps)
             .then_with(|| b.call_count.cmp(&a.call_count))
-            .then_with(|| a.path.cmp(&b.path))
+            .then_with(|| a.path_segments.cmp(&b.path_segments))
     });
 
     TaskPerfReport {
@@ -203,7 +234,7 @@ pub fn build_task_perf_report(
 fn record_frame(
     frame: &ActiveFrame,
     task_stats: &mut BTreeMap<String, (u64, u64, u64)>,
-    path_stats: &mut BTreeMap<String, (u64, u64)>,
+    path_stats: &mut BTreeMap<Vec<String>, (u64, u64)>,
 ) {
     if let Some(entry) = task_stats.get_mut(&frame.task_name) {
         entry.1 = entry.1.saturating_add(frame.inclusive_steps);
