@@ -1286,6 +1286,7 @@ fn playground_check_and_run_keep_focus_and_announce_results() {
 }
 
 #[test]
+ feat/mobile-pane-a11y
 fn playground_mobile_pane_switcher_accessibility() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
@@ -1308,4 +1309,16 @@ fn playground_mobile_pane_switcher_accessibility() {
     // Runtime handler updates aria-pressed and restores focus off hidden panes.
     assert!(rs.contains("attr(&b, \"aria-pressed\""));
     assert!(rs.contains("active_el.closest(\".pane\")"));
+
+fn examples_gallery_filter_ux_markup_and_handlers() {
+    let site_rs = std::fs::read_to_string("src/web/site.rs").unwrap();
+    assert!(site_rs.contains("id=\"exampleMatchCount\""));
+    assert!(site_rs.contains("id=\"clearGalleryFilters\""));
+    assert!(site_rs.contains("id=\"exampleNoMatches\""));
+    assert!(site_rs.contains("id=\"resetGalleryFiltersEmpty\""));
+    let wasm_rs = std::fs::read_to_string("web-ui/src/site.rs").unwrap();
+    assert!(wasm_rs.contains("fn reset_gallery_filters()"));
+    assert!(wasm_rs.contains("Showing {visible} of {total}"));
+    assert!(wasm_rs.contains("inp.focus()"));
+ main
 }
