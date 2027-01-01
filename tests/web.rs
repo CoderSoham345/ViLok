@@ -1209,3 +1209,29 @@ fn docs_navigation_remains_reachable_without_overflow() {
         ".docs-toc must remain reachable on mobile and at 200% zoom"
     );
 }
+
+#[test]
+fn playground_check_and_run_keep_focus_and_announce_results() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
+    let css = fs::read_to_string(root.join("playground/src/styles.css")).unwrap();
+    let ui = fs::read_to_string(root.join("web-ui/src/playground.rs")).unwrap();
+
+    // The terminal log is the single live region for status and results; the
+    // engine status badge stays visual only to avoid duplicate announcements.
+    assert!(html.contains("id=\"terminal\" class=\"terminal\" role=\"log\" aria-live=\"polite\""));
+    let status_tag = html
+        .split("id=\"engineStatus\"")
+        .nth(1)
+        .unwrap()
+        .split('>')
+        .next()
+        .unwrap();
+    assert!(!status_tag.contains("aria-live"));
+
+    // Check and Run stay focusable with aria-disabled while running and are
+    // still styled as unavailable.
+    assert!(ui.contains("btn.set_disabled(!ready && !running);"));
+    assert!(ui.contains("attr(&btn, \"aria-disabled\""));
+    assert!(css.contains(".btn[aria-disabled=\"true\"]"));
+}
