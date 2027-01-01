@@ -110,6 +110,21 @@
         </div>
       </div>
 
+      <div id="lessonBar" class="lesson-bar" hidden role="region" aria-label="Lesson progress and navigation">
+        <div class="lesson-bar-info">
+          <span id="lessonPosition" class="lesson-position"></span>
+          <span id="lessonStateBadge" class="lesson-state"></span>
+          <span id="lessonCompletedCount" class="lesson-completed-count"></span>
+        </div>
+        <div class="lesson-bar-actions">
+          <button id="prevLessonBtn" class="btn btn-secondary btn-sm" type="button">Previous</button>
+          <button id="nextLessonBtn" class="btn btn-secondary btn-sm" type="button">Next</button>
+          <button id="toggleCurrentLessonBtn" class="btn btn-secondary btn-sm" type="button">Mark complete</button>
+          <button id="resumeLessonBtn" class="btn btn-secondary btn-sm" type="button" hidden>Resume lesson</button>
+          <button id="freeEditorBtn" class="btn btn-ghost btn-sm" type="button">Free editor</button>
+        </div>
+      </div>
+
       <div id="findBar" class="find-bar" role="search" aria-label="Find in code" hidden>
         <label class="sr-only" for="findInput">Find text in code</label>
         <input id="findInput" type="search" placeholder="Find in code..." autocomplete="off">
