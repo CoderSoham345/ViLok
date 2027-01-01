@@ -1167,7 +1167,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Collections & Functions",
         title: "Reusable task",
         status: "Approved",
-        snippet: "task greet with who\n  show who\nend task",
+        snippet: "task double using amount as number\n  give back amount * 2\nend task",
         note: "Define named tasks with explicit parameters.",
     },
     SyntaxEntry {
