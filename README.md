@@ -14,6 +14,63 @@ ViLok is a programming language for people who want to read what their code does
 
 **Current state (January 2027): source preview, package `0.2.0`.** ViLok is now capable of building useful offline applications, with a Rust interpreter and the same engine running in the browser through WebAssembly. There is no published release yet. Build from source on Windows, macOS or Linux.
 
+## Engineering showcase: hydrostatic force on a dam
+
+A 60 m deep reservoir acts on a vertical dam face whose width changes with elevation. Find the total horizontal force and the height of its line of action above the base. The cross-section has seven measured widths, spaced 10 m apart.
+
+<p align="center">
+  <img src="docs/art/hydrostatic-dam.svg" width="900" alt="Original diagram of a 60 m deep reservoir and dam. Widths from base to surface: 122, 130, 135, 160, 175, 190 and 200 metres. Water density 1000 kg/m³; gravity 9.81 m/s².">
+</p>
+
+The program integrates the hydrostatic load per unit elevation, `ρ g w(z) (D − z)`, and its moment about the base, using composite Simpson's 1/3 rule. Dividing the integrated moment by the force gives the line of action. It uses ordinary ViLok arithmetic, indexed lists, bounded iteration and rounding, with no external libraries.
+
+```text
+note Estimate hydrostatic force on a vertical dam face.
+note Six equal intervals; composite Simpson's 1/3 rule.
+set density to 1000
+set gravity to 9.81
+set depth to 60
+set h to 10
+set widths to list of 122, 130, 135, 160, 175, 190, 200
+set weights to list of 1, 4, 2, 4, 2, 4, 1
+set force_sum to 0
+set moment_sum to 0
+
+repeat each i from 1 to 7
+    set z to (i - 1) * h
+    set w to item i of widths
+    set c to item i of weights
+    set load to density * gravity * w * (depth - z)
+    set force_sum to force_sum + (c * load)
+    set moment_sum to moment_sum + (c * load * z)
+end repeat
+
+set force to (force_sum * h) / 3
+set moment to (moment_sum * h) / 3
+set line_of_action to moment / force
+show "Force (N):" with force
+show "Moment about base (N m):" with moment
+set height to round line_of_action to 2 places
+show "Line of action above base (m):" with height
+```
+
+Run the [complete program](examples/apps/hydrostatic-dam.vilok):
+
+```sh
+cargo run --locked -- check examples/apps/hydrostatic-dam.vilok
+cargo run --locked -- run examples/apps/hydrostatic-dam.vilok
+```
+
+**Verified terminal output:**
+
+```text
+Force (N): 2547984000
+Moment about base (N m): 55982400000
+Line of action above base (m): 21.97
+```
+
+The estimated force is **2.548 GN**, acting **21.97 m above the base**. This is a numerical exercise using the supplied measurements, not a structural dam design or stability assessment.
+
 ## Run your first program
 
 Install [Rust](https://rustup.rs/) and Git, then open a terminal:

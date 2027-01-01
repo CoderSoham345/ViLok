@@ -565,3 +565,17 @@ fn inventory_manager_enforces_id_exhaustion_numeric_caps_and_oversized_paste_dra
         assert!(output.ends_with("Inventory manager closed.\n"));
     }
 }
+
+#[test]
+fn hydrostatic_dam_matches_simpson_force_and_line_of_action() {
+    let output = verify(
+        "examples/apps/hydrostatic-dam.vilok",
+        include_str!("../examples/apps/hydrostatic-dam.vilok"),
+        "",
+        true,
+    );
+    assert_eq!(
+        output,
+        "Force (N): 2547984000\nMoment about base (N m): 55982400000\nLine of action above base (m): 21.97\n"
+    );
+}

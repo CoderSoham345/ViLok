@@ -1,10 +1,35 @@
 # Practical ViLok applications
 
 These are runnable offline CLI applications, written entirely in ViLok using
-the currently approved language. They accept line-by-line user input, validate
+the currently approved language. Interactive examples accept line-by-line
+user input, validate
 it, store typed data in memory, and produce usable reports. They do not read or
 write files, connect to services, or persist data between runs. The default
 build includes the required collection features.
+
+## Hydrostatic dam force
+
+Solve an engineering numerical-integration exercise from seven equally
+spaced measured widths (0 to 60 m above the dam base). Composite Simpson's
+1/3 rule integrates horizontal hydrostatic force and its moment about the
+base. The input data are embedded in the program; no prompts are needed.
+
+```sh
+cargo run --locked -- check examples/apps/hydrostatic-dam.vilok
+cargo run --locked -- run examples/apps/hydrostatic-dam.vilok
+```
+
+Expected output:
+
+```text
+Force (N): 2547984000
+Moment about base (N m): 55982400000
+Line of action above base (m): 21.97
+```
+
+See the [engineering showcase](../../README.md#engineering-showcase-hydrostatic-force-on-a-dam)
+for the diagram and problem. The example assumes static water pressure on a
+vertical face; it does not assess structural stability or design safety.
 
 ## Water meter report
 
