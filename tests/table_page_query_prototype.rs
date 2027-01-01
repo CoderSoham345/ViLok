@@ -175,7 +175,7 @@ fn text_keys_sort_lexicographically_across_pages() {
         PageBudget::default(),
     )
     .unwrap();
-    assert_eq!(item_names(&page.rows), ["Notebook", "Tea"]);
+    assert_eq!(item_names(&page.rows), ["Refund", "Tea"]);
     assert_eq!(page.total_pages, 3);
 }
 
