@@ -30,3 +30,29 @@ and use only in-memory expense data, including quoted text, Unicode and exact
 decimal values. They exercise schema/type errors, row/column/cell/byte/work
 limits, and the pre-copy serialization checks. CSV parsing and serialization
 remain a proposal, not a file permission or source-language feature.
+
+## Bounded row-range export (proposal, issue #382)
+
+`src/csv_range_prototype.rs` prototypes exporting a bounded slice of a
+large typed table without changing ViLok syntax, host functions, or the
+existing `csv.format` behavior. It is isolated like the typed-table
+prototype and is exercised only by `tests/csv_range_prototype.rs`.
+
+The proposed `CsvRowRange { start_row, row_count }` counts data rows
+one-based; the header is not a data row and is always emitted. An empty
+table accepts only start 1 with count 0. A non-empty table accepts a start
+up to one past the final row, where count must be 0 and the result is the
+header only. A range that extends past the final row is clamped to the
+rows that exist, while a start of 0 or beyond one-past-the-end is an
+error. Lines are joined with LF and there is no trailing newline, matching
+the typed-table prototype.
+
+Only the header and selected rows are scanned or copied, so exporting a
+small range does not pay for the rest of the table. Before allocating the
+output, the prototype computes the exact escaped UTF-8 size (header,
+commas, LF joins, surrounding quotes, and doubled quotes) with checked
+arithmetic and enforces the column, selected-row, per-cell, output-byte,
+and work limits. Work is the output byte count plus one unit per visited
+cell. Escaping quotes fields containing a comma, quote, LF, or CR, exactly
+as the existing prototype does, so a range round-trips through the typed
+CSV parser.
