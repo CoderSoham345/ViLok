@@ -1146,7 +1146,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Variables & IO",
         title: "Ask for user input",
         status: "Approved",
-        snippet: "ask \"Your name?\" into user",
+        snippet: "ask for text as answer",
         note: "Reads one line from Input lines upfront.",
     },
     SyntaxEntry {
