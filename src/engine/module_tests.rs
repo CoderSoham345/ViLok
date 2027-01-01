@@ -463,6 +463,7 @@ fn a_module_cannot_take_an_enabled_library_group() {
         ("matrix", cfg!(feature = "candidate-matrix-library")),
         ("vector", cfg!(feature = "candidate-matrix-library")),
         ("network", cfg!(feature = "candidate-graph-library")),
+        ("numerics", cfg!(feature = "candidate-numerical-helpers")),
     ] {
         let entry = format!("do {name}.show_it");
         if on {
@@ -482,7 +483,7 @@ fn a_module_cannot_take_an_enabled_library_group() {
 fn a_module_may_use_a_library_group_name_when_the_library_is_off() {
     for name in [
         "csv", "json", "math", "stats", "units", "pattern", "uri", "markup", "matrix", "vector",
-        "network",
+        "network", "numerics",
     ] {
         let entry = format!("do {name}.show_it");
         shows(&entry, &[(name, SHOW_IT)], "here\n");
