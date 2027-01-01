@@ -74,6 +74,7 @@ fn wrong_kinds_and_arity_fail_before_any_step_runs() {
         "show \"before\"\nset x to library stats.mean using 5",
         "show \"before\"\nset x to library text.repeat using 3, \"a\"",
         "show \"before\"\nset numbers to list of 1, 2\nset x to library text.join using numbers, \",\"",
+        #[cfg(not(feature = "candidate-whole-number-library"))]
         "show \"before\"\nset x to library math.sign using 1",
         "show \"before\"\nset x to library stats.median using 1",
     ] {
