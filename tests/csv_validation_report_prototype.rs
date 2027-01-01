@@ -124,3 +124,120 @@ fn cumulative_work_budget_stops_scanning() {
         ValidationErrorKind::WorkBudgetExceeded
     );
 }
+
+#[test]
+fn malformed_rows_count_against_max_rows() {
+    let schema = sample_schema();
+    let input = "item,price,taxed\nbad\"1,1.00,true\nbad\"2,2.00,false\n";
+    let limits = ValidationLimits {
+        csv: CsvLimits {
+            max_rows: 1,
+            ..CsvLimits::default()
+        },
+        max_diagnostics: 10,
+    };
+    let report = validate_csv(input, &schema, limits);
+
+    assert!(!report.is_valid());
+    assert!(report.valid_table.is_none());
+    assert!(report.truncated);
+    assert_eq!(report.diagnostics.len(), 2);
+    assert_eq!(
+        report.diagnostics[0].kind,
+        ValidationErrorKind::UnexpectedQuote
+    );
+    assert_eq!(
+        report.diagnostics[1].kind,
+        ValidationErrorKind::RowLimitExceeded
+    );
+}
+
+#[test]
+fn recovery_bytes_in_consume_to_eol_are_charged_to_work_budget() {
+    let schema = sample_schema();
+    let padding = "x".repeat(40);
+    let input = format!("item,price,taxed\nbad\"{padding}\nok,1.00,true\n");
+    let limits = ValidationLimits {
+        csv: CsvLimits {
+            // Enough for the header + "bad\"", NOT enough to consume the 40-byte recovery tail.
+            max_work: 30,
+            ..CsvLimits::default()
+        },
+        max_diagnostics: 10,
+    };
+    let report = validate_csv(&input, &schema, limits);
+
+    assert!(!report.is_valid());
+    assert!(report.valid_table.is_none());
+    assert!(report.truncated);
+    assert_eq!(
+        report.diagnostics.last().unwrap().kind,
+        ValidationErrorKind::WorkBudgetExceeded
+    );
+}
+
+#[test]
+fn overlong_quoted_field_with_newline_stops_cleanly() {
+    let schema = sample_schema();
+    let input = "item,price,taxed\n\"abcdef\nghi\",1.00,true\nok,2.00,false\n";
+    let limits = ValidationLimits {
+        csv: CsvLimits {
+            max_cell_len: 5,
+            ..CsvLimits::default()
+        },
+        max_diagnostics: 10,
+    };
+    let report = validate_csv(input, &schema, limits);
+
+    assert!(!report.is_valid());
+    assert!(report.valid_table.is_none());
+    assert!(report.truncated);
+    assert_eq!(report.diagnostics.len(), 1);
+    assert_eq!(report.diagnostics[0].kind, ValidationErrorKind::CellTooLong);
+    assert_eq!(report.diagnostics[0].row, Some(2));
+}
+
+#[test]
+fn cumulative_work_budget_boundary_includes_delimiters() {
+    let schema = sample_schema();
+    let input = "item,price,taxed\na,1.00,true\n";
+    let baseline = validate_csv(input, &schema, ValidationLimits::default());
+    assert!(baseline.is_valid());
+    let exact_work = baseline.work_used;
+    // Must exceed raw input bytes alone since header comparison, cell conversion, and delimiters are charged.
+    assert!(exact_work > input.len());
+
+    let ok_report = validate_csv(
+        input,
+        &schema,
+        ValidationLimits {
+            csv: CsvLimits {
+                max_work: exact_work,
+                ..CsvLimits::default()
+            },
+            max_diagnostics: 10,
+        },
+    );
+    assert!(ok_report.is_valid());
+    assert!(!ok_report.truncated);
+    assert_eq!(ok_report.work_used, exact_work);
+
+    let short_report = validate_csv(
+        input,
+        &schema,
+        ValidationLimits {
+            csv: CsvLimits {
+                max_work: exact_work - 1,
+                ..CsvLimits::default()
+            },
+            max_diagnostics: 10,
+        },
+    );
+    assert!(!short_report.is_valid());
+    assert!(short_report.valid_table.is_none());
+    assert!(short_report.truncated);
+    assert_eq!(
+        short_report.diagnostics.last().unwrap().kind,
+        ValidationErrorKind::WorkBudgetExceeded
+    );
+}
