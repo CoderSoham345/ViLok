@@ -337,7 +337,12 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(340px, 1.35fr) minmax(280px, 1fr) minmax(260px, 0.85fr);
+  grid-template-columns:
+    var(--pane-editor-col, minmax(340px, 1.35fr))
+    8px
+    var(--pane-output-col, minmax(280px, 1fr))
+    8px
+    var(--pane-resources-col, minmax(260px, 0.85fr));
 }
 
 .pane {
@@ -345,11 +350,38 @@ body {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--border);
 }
 
-.pane:last-child {
-  border-right: 0;
+.pane-resizer {
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+}
+
+.pane-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--border);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+.pane-resizer:hover::before,
+.pane-resizer:focus-visible::before,
+.pane-resizer.dragging::before {
+  width: 3px;
+  background: var(--accent, #58a6ff);
+}
+
+.pane-resizer:focus-visible {
+  outline: 2px solid var(--accent, #58a6ff);
+  outline-offset: -2px;
 }
 
 .pane-header {
@@ -708,6 +740,112 @@ body {
   font-weight: 600;
 }
 
+.badge-current {
+  color: var(--tok-kw);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.res-item.current {
+  box-shadow: inset 3px 0 0 var(--tok-kw);
+}
+
+.res-title-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lesson-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.lesson-bar-info,
+.lesson-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lesson-position {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lesson-state {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lesson-state.done {
+  border-color: var(--accent);
+  background: var(--ok-bg);
+  color: var(--accent);
+}
+
+.lesson-completed-count {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.learn-summary {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--bg-elevated);
+}
+
+.learn-summary-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.learn-summary-count {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.learn-summary-current {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 6px 0 0;
+}
+
+.progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
 .cat-heading {
   margin: 12px 0 6px;
   font-size: 11px;
@@ -732,6 +870,10 @@ body {
 
   .pane {
     border-right: 0;
+  }
+
+  .pane-resizer {
+    display: none;
   }
 
   .workspace[data-mobile-pane="editor"] .pane-output,
