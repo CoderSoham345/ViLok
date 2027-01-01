@@ -4059,7 +4059,10 @@ impl<'a> Parser<'a> {
             // These are read-only borrowed inputs, not general container aliases.
             let (value, actual) = if matches!(
                 expected,
-                Kind::Dictionary(_) | Kind::Nested(_) | Kind::Table
+                Kind::Dictionary(_)
+                    | Kind::Nested(_)
+                    | Kind::Table
+                    | Kind::Fixed(FixedKind::Matrix)
             ) {
                 let actual = names
                     .get(word)
@@ -4083,8 +4086,13 @@ impl<'a> Parser<'a> {
         if let Some(name) = target {
             self.reject_constant(names, name)?;
             self.reject_iteration_replacement(name)?;
-            if matches!(result, Kind::Table | Kind::Dictionary(_) | Kind::Nested(_))
-                && names.contains_key(name)
+            if matches!(
+                result,
+                Kind::Table
+                    | Kind::Dictionary(_)
+                    | Kind::Nested(_)
+                    | Kind::Fixed(FixedKind::Matrix)
+            ) && names.contains_key(name)
             {
                 return Err("Choose a fresh name for this new collection.".into());
             }
@@ -4097,7 +4105,13 @@ impl<'a> Parser<'a> {
             }
             Ok(Action::Set(name, value))
         } else {
-            if matches!(result, Kind::Table | Kind::Dictionary(_) | Kind::Nested(_)) {
+            if matches!(
+                result,
+                Kind::Table
+                    | Kind::Dictionary(_)
+                    | Kind::Nested(_)
+                    | Kind::Fixed(FixedKind::Matrix)
+            ) {
                 return Err(
                     "Store this new collection in a name before reading its values.".into(),
                 );
