@@ -1153,7 +1153,7 @@ const SYNTAX_REFERENCE: &[SyntaxEntry] = &[
         category: "Control Flow",
         title: "Conditional branch",
         status: "Approved",
-        snippet: "set x to 1\nif x > 0\n  show \"positive\"\notherwise\n  show \"zero or negative\"\nend if",
+        snippet: "set x to 1\nif x is 1\n  show \"one\"\notherwise\n  show \"other\"\nend if",
         note: "Always close blocks with matching end keyword.",
     },
     SyntaxEntry {
