@@ -189,43 +189,77 @@ fn close_search() {
         }
     }
 }
+#[derive(Debug, PartialEq, Eq)]
+struct GalleryFilterDecision {
+    visibility: Vec<bool>,
+    visible: usize,
+    total: usize,
+    has_filter: bool,
+    count_text: String,
+    show_empty: bool,
+}
+
+fn eval_gallery_filter(
+    query: &str,
+    category: &str,
+    cards: &[(&str, &str)],
+) -> GalleryFilterDecision {
+    let q = query.trim().to_lowercase();
+    let mut visibility = Vec::with_capacity(cards.len());
+    let mut visible = 0usize;
+    for (search_text, card_cat) in cards {
+        let matches_q = q.is_empty() || search_text.to_lowercase().contains(&q);
+        let matches_cat = category == "all" || *card_cat == category;
+        let show = matches_q && matches_cat;
+        if show {
+            visible += 1;
+        }
+        visibility.push(show);
+    }
+    let total = cards.len();
+    let has_filter = !q.is_empty() || category != "all";
+    let label = if total == 1 { "example" } else { "examples" };
+    let count_text = format!("Showing {visible} of {total} {label}");
+    GalleryFilterDecision {
+        visibility,
+        visible,
+        total,
+        has_filter,
+        count_text,
+        show_empty: visible == 0,
+    }
+}
+
 fn gallery_filter() {
     let q = optional("exampleSearch")
         .map(|v| v.unchecked_into::<HtmlInputElement>().value())
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
+        .unwrap_or_default();
     let cat = optional("exampleCategory")
         .map(|v| v.unchecked_into::<HtmlSelectElement>().value())
         .unwrap_or_else(|| "all".into());
     let cards = all("[data-example-card]");
-    let total = cards.len();
-    let mut visible = 0usize;
-    for card in cards {
-        let matches = q.is_empty()
-            || card
-                .get_attribute("data-search-text")
-                .unwrap_or_default()
-                .to_lowercase()
-                .contains(&q);
-        let category =
-            cat == "all" || card.get_attribute("data-category").as_deref() == Some(cat.as_str());
-        let show = matches && category;
-        if show {
-            visible += 1;
-        }
+    let meta: Vec<(String, String)> = cards
+        .iter()
+        .map(|c| {
+            (
+                c.get_attribute("data-search-text").unwrap_or_default(),
+                c.get_attribute("data-category").unwrap_or_default(),
+            )
+        })
+        .collect();
+    let refs: Vec<(&str, &str)> = meta.iter().map(|(s, c)| (s.as_str(), c.as_str())).collect();
+    let decision = eval_gallery_filter(&q, &cat, &refs);
+    for (card, show) in cards.into_iter().zip(decision.visibility) {
         card.unchecked_into::<HtmlElement>().set_hidden(!show);
     }
-    let has_filter = !q.is_empty() || cat != "all";
     if let Some(count) = optional("exampleMatchCount") {
-        let label = if total == 1 { "example" } else { "examples" };
-        count.set_text_content(Some(&format!("Showing {visible} of {total} {label}")));
+        count.set_text_content(Some(&decision.count_text));
     }
     if let Some(clear_btn) = optional("clearGalleryFilters") {
-        clear_btn.set_hidden(!has_filter);
+        clear_btn.set_hidden(!decision.has_filter);
     }
     if let Some(empty) = optional("exampleNoMatches") {
-        empty.set_hidden(visible > 0);
+        empty.set_hidden(!decision.show_empty);
     }
 }
 fn reset_gallery_filters() {
@@ -499,5 +533,34 @@ mod search_state_tests {
             Some(SearchView::Results(vec!["Lists".to_string()]))
         );
         assert_eq!(SearchView::Loading, SearchView::Loading);
+    }
+}
+
+#[cfg(test)]
+mod gallery_filter_tests {
+    use super::eval_gallery_filter;
+
+    #[test]
+    fn filters_count_combined_and_zero_matches() {
+        let cards = [
+            ("hello world basics", "basics"),
+            ("table sort data", "data"),
+            ("decimal math", "data"),
+        ];
+        let all = eval_gallery_filter("", "all", &cards);
+        assert_eq!(all.visible, 3);
+        assert!(!all.has_filter);
+        assert!(!all.show_empty);
+        assert_eq!(all.count_text, "Showing 3 of 3 examples");
+
+        let combined = eval_gallery_filter("sort", "data", &cards);
+        assert_eq!(combined.visibility, vec![false, true, false]);
+        assert_eq!(combined.visible, 1);
+        assert!(combined.has_filter);
+        assert_eq!(combined.count_text, "Showing 1 of 3 examples");
+
+        let none = eval_gallery_filter("nope", "basics", &cards);
+        assert_eq!(none.visible, 0);
+        assert!(none.show_empty);
     }
 }
