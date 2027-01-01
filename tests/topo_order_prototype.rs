@@ -34,12 +34,8 @@ fn orders_synthetic_project_dependencies_with_declaration_tie_breaking() {
 
 #[test]
 fn handles_diamond_and_isolated_and_empty_graphs() {
-    let diamond = DirectedGraph::new(
-        &[1, 3, 2, 4],
-        &[(1, 2), (1, 3), (2, 4), (3, 4)],
-        limits(),
-    )
-    .unwrap();
+    let diamond =
+        DirectedGraph::new(&[1, 3, 2, 4], &[(1, 2), (1, 3), (2, 4), (3, 4)], limits()).unwrap();
     // 3 was declared before 2, so after 1, 3 must precede 2.
     assert_eq!(diamond.topological_order(), Ok(vec![1, 3, 2, 4]));
 
@@ -53,14 +49,13 @@ fn handles_diamond_and_isolated_and_empty_graphs() {
 #[test]
 fn reports_cycles_explicitly_without_recursion() {
     let two_cycle = DirectedGraph::new(&[10, 20, 30], &[(10, 20), (20, 10)], limits()).unwrap();
-    assert_eq!(two_cycle.topological_order(), Err(Error::Cycle(vec![10, 20])));
+    assert_eq!(
+        two_cycle.topological_order(),
+        Err(Error::Cycle(vec![10, 20]))
+    );
 
-    let with_prefix = DirectedGraph::new(
-        &[1, 2, 3, 4],
-        &[(1, 2), (2, 3), (3, 4), (4, 2)],
-        limits(),
-    )
-    .unwrap();
+    let with_prefix =
+        DirectedGraph::new(&[1, 2, 3, 4], &[(1, 2), (2, 3), (3, 4), (4, 2)], limits()).unwrap();
     // Vertex 1 can be emitted; vertices 2, 3, 4 remain blocked in declaration order.
     assert_eq!(
         with_prefix.topological_order(),
@@ -138,3 +133,4 @@ fn enforces_node_arc_work_and_output_limits() {
     .unwrap();
     assert_eq!(graph.topological_order(), Err(Error::Limit));
 }
+
