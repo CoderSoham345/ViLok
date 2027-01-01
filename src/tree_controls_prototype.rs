@@ -55,7 +55,7 @@ pub enum TreeError {
     WorkLimitExceeded { max_work: usize },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct TreeNode {
     parent: Option<NodeId>,
     children: Vec<NodeId>,
@@ -63,7 +63,7 @@ struct TreeNode {
     expanded: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeControl {
     limits: TreeLimits,
     nodes: BTreeMap<NodeId, TreeNode>,
