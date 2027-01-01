@@ -280,19 +280,21 @@ fn rank(
         };
         values.swap(pivot_row, found);
         let pivot = values[pivot_row][column].clone();
-        for row in (pivot_row + 1)..rows {
-            let factor = values[row][column].clone();
-            for next_column in (column + 1)..columns {
-                let first = wide_mul(&values[row][next_column], &pivot, budget)?;
-                let second = wide_mul(&factor, &values[pivot_row][next_column], budget)?;
+        let (pivot_and_before, remaining) = values.split_at_mut(pivot_row + 1);
+        let pivot_values = &pivot_and_before[pivot_row];
+        for row in remaining {
+            let factor = row[column].clone();
+            for (entry, pivot_entry) in row.iter_mut().zip(pivot_values).skip(column + 1) {
+                let first = wide_mul(entry, &pivot, budget)?;
+                let second = wide_mul(&factor, pivot_entry, budget)?;
                 let numerator = wide_sub(&first, &second, budget)?;
-                values[row][next_column] = if pivot_row == 0 {
+                *entry = if pivot_row == 0 {
                     numerator
                 } else {
                     exact_div(&numerator, &previous, budget)?
                 };
             }
-            values[row][column] = zero.clone();
+            row[column] = zero.clone();
         }
         previous = pivot;
         pivot_row += 1;
@@ -392,30 +394,6 @@ fn divide_power_of_ten(value: &Wide, places: usize, budget: &EvalBudget) -> Resu
     Ok(result)
 }
 
-fn wide_matrix(
-    values: &[Decimal],
-    rows: usize,
-    columns: usize,
-    budget: &EvalBudget,
-) -> Result<Vec<Vec<Wide>>, Fault> {
-    charge(budget, values.len().saturating_add(1))?;
-    let mut matrix = Vec::new();
-    matrix
-        .try_reserve_exact(rows)
-        .map_err(|_| Fault::from("Could not reserve matrix rows."))?;
-    for row in 0..rows {
-        let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(columns)
-            .map_err(|_| Fault::from("Could not reserve matrix row."))?;
-        for column in 0..columns {
-            entries.push(wide(values[row * columns + column], budget)?);
-        }
-        matrix.push(entries);
-    }
-    Ok(matrix)
-}
-
 fn square_matrix(rows: usize, columns: usize) -> Result<(), Fault> {
     if rows != columns {
         Err(Fault::skippable(
@@ -457,21 +435,28 @@ fn inverse_values(
         budget,
         shape_work(size, size.saturating_mul(2), size.saturating_mul(4))?,
     )?;
-    let mut rows = wide_matrix(values, size, size, budget)?;
-    for (index, row) in rows.iter_mut().enumerate() {
-        row.try_reserve_exact(size)
-            .map_err(|_| Fault::from("Could not reserve inverse workspace."))?;
+    // Scale the complete augmented system [A | I], including the identity,
+    // to integers so every Bareiss division remains exact.
+    let mut augmented = Vec::new();
+    augmented
+        .try_reserve_exact(values.len().saturating_mul(2))
+        .map_err(|_| Fault::from("Could not reserve inverse workspace."))?;
+    for (index, row) in values.chunks_exact(size).enumerate() {
+        augmented.extend_from_slice(row);
         for column in 0..size {
-            row.push(wide(
-                if index == column {
-                    Decimal::from(1)
-                } else {
-                    Decimal::ZERO
-                },
-                budget,
-            )?);
+            augmented.push(if index == column {
+                Decimal::from(1)
+            } else {
+                Decimal::ZERO
+            });
         }
     }
+    let scale = augmented
+        .iter()
+        .map(|value| value.scale())
+        .max()
+        .unwrap_or(0);
+    let mut rows = exact_integer_matrix(&augmented, size, size * 2, scale, budget)?;
     eliminate(&mut rows, size, budget)?;
     let mut result = Vec::new();
     result
@@ -515,7 +500,13 @@ fn solve_values(
         ));
     }
     charge(budget, shape_work(size, size + 1, size.saturating_mul(3))?)?;
-    let mut rows = wide_matrix(&augmented, size, size + 1, budget)?;
+    // Apply the same common scale to A and b; their solution is unchanged.
+    let scale = augmented
+        .iter()
+        .map(|value| value.scale())
+        .max()
+        .unwrap_or(0);
+    let mut rows = exact_integer_matrix(&augmented, size, size + 1, scale, budget)?;
     eliminate(&mut rows, size, budget)?;
     rows.into_iter()
         .enumerate()
@@ -535,7 +526,6 @@ fn solve_values(
 /// can silently return a substantially wrong result; see the regression test
 /// `inverse_and_solve_avoid_incremental_rounding_error`.
 fn eliminate(rows: &mut [Vec<Wide>], columns: usize, budget: &EvalBudget) -> Result<(), Fault> {
-    let width = rows.first().map_or(0, Vec::len);
     let zero = wide_zero(budget)?;
     let mut previous = wide_one(budget)?;
     for column in 0..columns {
@@ -543,26 +533,29 @@ fn eliminate(rows: &mut [Vec<Wide>], columns: usize, budget: &EvalBudget) -> Res
             .find(|&row| rows[row][column] != zero)
             .ok_or_else(|| Fault::skippable("The matrix is singular."))?;
         rows.swap(column, pivot_index);
-        let pivot = rows[column][column].clone();
-        for row in 0..rows.len() {
-            if row == column {
-                continue;
-            }
-            let factor = rows[row][column].clone();
-            for next_column in 0..width {
+        let (before, pivot_and_after) = rows.split_at_mut(column);
+        let (pivot_row, after) = pivot_and_after
+            .split_first_mut()
+            .expect("pivot index checked");
+        let pivot = pivot_row[column].clone();
+        for row in before.iter_mut().chain(after) {
+            let factor = row[column].clone();
+            for (next_column, (entry, pivot_entry)) in
+                row.iter_mut().zip(pivot_row.iter()).enumerate()
+            {
                 if next_column == column {
                     continue;
                 }
-                let first = wide_mul(&rows[row][next_column], &pivot, budget)?;
-                let second = wide_mul(&factor, &rows[column][next_column], budget)?;
+                let first = wide_mul(entry, &pivot, budget)?;
+                let second = wide_mul(&factor, pivot_entry, budget)?;
                 let numerator = wide_sub(&first, &second, budget)?;
-                rows[row][next_column] = if column == 0 {
+                *entry = if column == 0 {
                     numerator
                 } else {
                     exact_div(&numerator, &previous, budget)?
                 };
             }
-            rows[row][column] = zero.clone();
+            row[column] = zero.clone();
         }
         previous = pivot;
     }

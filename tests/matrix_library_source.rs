@@ -265,25 +265,59 @@ show cell 2, 1 of inverted
 show cell 2, 2 of inverted"#;
     let result = vilok::web::play::run(source, "", 4096);
     assert!(result.ok, "{}", result.message);
-    let values: Vec<f64> = result
+    use vilok::decimal::Decimal;
+    let values: Vec<Decimal> = result
         .output
         .split(|&byte| byte == b'\n')
         .filter(|segment| !segment.is_empty())
-        .map(|segment| std::str::from_utf8(segment).unwrap().parse().unwrap())
+        .map(|segment| Decimal::parse(std::str::from_utf8(segment).unwrap()).unwrap())
         .collect();
     assert_eq!(values.len(), 4);
-    let inverted = [[values[0], values[1]], [values[2], values[3]]];
-    let a = [[2.0, 1.0], [1.0, 2.0]];
-    // 1e-6 rounding per entry, propagated through a 2-term dot product.
-    let tolerance = 4.0 * 10f64.powi(-6);
-    for row in 0..2 {
-        for column in 0..2 {
-            let sum: f64 = (0..2).map(|k| a[row][k] * inverted[k][column]).sum();
-            let expected = if row == column { 1.0 } else { 0.0 };
+    let columns = [[values[0], values[2]], [values[1], values[3]]];
+    let a = [[2, 1], [1, 2]];
+    // Bound the residual using exact Decimal arithmetic with no float conversion.
+    let tolerance = Decimal::parse("0.000004").unwrap();
+    for (row, coefficients) in a.iter().enumerate() {
+        for (column, inverse_column) in columns.iter().enumerate() {
+            let sum = coefficients.iter().zip(inverse_column).fold(
+                Decimal::ZERO,
+                |sum, (&coefficient, &value)| {
+                    sum.checked_add(Decimal::from(coefficient).checked_mul(value).unwrap())
+                        .unwrap()
+                },
+            );
+            let expected = Decimal::from(i64::from(row == column));
+            let lower = expected.checked_sub(tolerance).unwrap();
+            let upper = expected.checked_add(tolerance).unwrap();
             assert!(
-                (sum - expected).abs() < tolerance,
+                lower < sum && sum < upper,
                 "residual too large at ({row},{column}): {sum} vs {expected}"
             );
         }
     }
+}
+
+#[cfg(feature = "candidate-matrix-library")]
+#[test]
+fn fractional_augmented_systems_keep_exact_elimination() {
+    let source = r#"set a to matrix of 2 rows and 2 columns filled with 0
+set cell 1, 1 of a to 0.1
+set cell 2, 2 of a to 0.2
+set inverted to library matrix.inverse using a, 4
+show cell 1, 1 of inverted
+show cell 1, 2 of inverted
+show cell 2, 2 of inverted
+set b to list of 0.15, 0.5
+set x to library matrix.solve using a, b, 4
+show item 1 of x
+show item 2 of x
+set swapped to matrix of 2 rows and 2 columns filled with 0
+set cell 1, 2 of swapped to 0.2
+set cell 2, 1 of swapped to 0.1
+set y to library matrix.solve using swapped, b, 4
+show item 1 of y
+show item 2 of y"#;
+    let result = vilok::web::play::run(source, "", 4096);
+    assert!(result.ok, "{}", result.message);
+    assert_eq!(result.output, b"10\n0\n5\n1.5\n2.5\n5\n0.75\n");
 }

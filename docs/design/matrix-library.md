@@ -38,7 +38,7 @@ yes
 | `matrix.trace` | square numeric matrix → number | Exact checked diagonal sum. |
 | `matrix.determinant` | square numeric matrix → number | Exact fraction-free elimination; no division rounding. A result outside Number's range is an error. |
 | `matrix.inverse` | square matrix, decimal places → numeric matrix | Singular matrices fail. Pivot divisions and final entries round to the requested 0–10 places, ties away from zero; other arithmetic is exact. |
-| `matrix.solve` | square matrix, number list, decimal places → number list | Finds a unique solution. Consistent non-unique systems report singular; inconsistent systems report inconsistent. Pivot divisions and final entries use the same explicit rounding contract as inverse. |
+| `matrix.solve` | square matrix, number list, decimal places → number list | Finds a unique solution. Consistent non-unique systems report singular; inconsistent systems report inconsistent. Intermediate arithmetic and final rounding follow the same contract as inverse. |
 | `vector.add` | two number lists → number list | Equal nonzero lengths; exact checked addition. |
 | `vector.scale` | number list, number → number list | Exact checked multiplication. |
 | `vector.dot` | two number lists → number | Left-to-right exact checked products and sum. |
@@ -62,8 +62,7 @@ Shape mismatches, singular or inconsistent systems, overflow, invalid
 precision and an exact result that does not fit Number are recoverable data
 errors. Matrix solve classifies rank with exact fraction-free elimination
 before computing a rounded solution; it does not infer singularity from a
-rounded pivot. No silent truncation occurs. A precision lower than required
-to retain a nonzero pivot is rejected.
+rounded pivot. Scaling the entire augmented system preserves its solution and only final values round; no intermediate pivot is rounded.
 
 The smallest typed bridge is through the registry's existing `Kind::Fixed`
 signature for numeric matrices. It passes only a typed matrix name as one
