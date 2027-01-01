@@ -1,0 +1,27 @@
+note Estimate hydrostatic force on a vertical dam face.
+note Six equal intervals; composite Simpson's 1/3 rule.
+set density to 1000
+set gravity to 9.81
+set depth to 60
+set h to 10
+set widths to list of 122, 130, 135, 160, 175, 190, 200
+set weights to list of 1, 4, 2, 4, 2, 4, 1
+set force_sum to 0
+set moment_sum to 0
+
+repeat each i from 1 to 7
+    set z to (i - 1) * h
+    set w to item i of widths
+    set c to item i of weights
+    set load to density * gravity * w * (depth - z)
+    set force_sum to force_sum + (c * load)
+    set moment_sum to moment_sum + (c * load * z)
+end repeat
+
+set force to (force_sum * h) / 3
+set moment to (moment_sum * h) / 3
+set line_of_action to moment / force
+show "Force (N):" with force
+show "Moment about base (N m):" with moment
+set height to round line_of_action to 2 places
+show "Line of action above base (m):" with height
