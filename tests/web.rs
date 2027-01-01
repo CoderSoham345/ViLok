@@ -1198,6 +1198,55 @@ fn playground_shortcuts_panel_exposes_existing_shortcuts_and_dismissal() {
 }
 
 #[test]
+fn playground_phone_toolbar_has_large_targets_and_keeps_every_action() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let html = fs::read_to_string(root.join("playground/index.html")).unwrap();
+    let css = fs::read_to_string(root.join("playground/src/styles.css"))
+        .unwrap()
+        .replace("\r\n", "\n");
+
+    // One rule set covers phones in portrait and on their side.
+    let phone = css
+        .split("@media (max-width: 480px), (max-width: 960px) and (max-height: 480px) {")
+        .nth(1)
+        .expect("phone layout rules")
+        .split("\n}")
+        .next()
+        .unwrap();
+    let rule = |selector: &str| {
+        phone
+            .split(&format!("\n  {selector} {{"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("missing phone rule: {selector}"))
+            .split('}')
+            .next()
+            .unwrap()
+    };
+    assert!(rule(".btn").contains("min-width: 44px;"));
+    assert!(rule(".btn").contains("min-height: 44px;"));
+    assert!(rule(".select").contains("min-height: 44px;"));
+    assert!(rule(".find-bar input").contains("min-height: 44px;"));
+
+    // The editor keeps usable space when the screen is short or zoomed.
+    assert!(rule(".workspace").contains("min-height: 280px;"));
+
+    // No toolbar action is hidden to make room.
+    assert!(!phone.contains("display: none"));
+    for id in [
+        "exampleSelect",
+        "checkBtn",
+        "runBtn",
+        "stopBtn",
+        "retryBtn",
+        "themeBtn",
+        "shortcutsBtn",
+        "settingsBtn",
+    ] {
+        assert!(html.contains(&format!("id=\"{id}\"")), "missing {id}");
+    }
+}
+
+#[test]
 fn docs_navigation_remains_reachable_without_overflow() {
     let css = std::fs::read_to_string("website/src/styles.css").unwrap();
     assert!(css.contains("overflow-wrap: anywhere;"));
