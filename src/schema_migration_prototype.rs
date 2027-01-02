@@ -132,6 +132,10 @@ pub enum MigrationError {
         max_plan_steps: usize,
     },
     LossyMigrationRefused(&'static str),
+    PlanSchemaMismatch {
+        field: String,
+        reason: &'static str,
+    },
     MissingRequiredField(String),
     ValueTypeMismatch {
         field: String,
@@ -291,8 +295,10 @@ pub fn plan_migration(
 }
 
 /// Purely transforms a fixed record according to a lossless `MigrationPlan`.
-/// Refuses incompatible plans, removed fields when `allow_drop` is false, and
-/// missing newly added required fields without explicit defaults.
+/// Validates that `plan` and `target_schema` agree before applying: rejects duplicate
+/// target fields, unknown or omitted target fields, kind/optionality mismatches,
+/// incompatible plans, removed fields when `allow_drop` is false, and missing newly
+/// added required fields without explicit defaults.
 pub fn apply_migration(
     plan: &MigrationPlan,
     target_schema: &Schema,
@@ -306,11 +312,8 @@ pub fn apply_migration(
         ));
     }
 
-    let target_map: BTreeMap<&str, &FieldDef> = target_schema
-        .fields
-        .iter()
-        .map(|f| (f.name.as_str(), f))
-        .collect();
+    let target_map = index_schema(target_schema, "target", usize::MAX)?;
+    let mut covered_targets: BTreeSet<&str> = BTreeSet::new();
     let mut out = Record::new();
 
     for step in &plan.steps {
@@ -327,8 +330,25 @@ pub fn apply_migration(
                     ));
                 }
             }
-            MigrationStep::Unchanged { field, .. } => {
-                let target_field = target_map[field.as_str()];
+            MigrationStep::Unchanged { field, kind } => {
+                let target_field = target_map.get(field.as_str()).copied().ok_or_else(|| {
+                    MigrationError::PlanSchemaMismatch {
+                        field: field.clone(),
+                        reason: "plan references field missing from target schema",
+                    }
+                })?;
+                if target_field.kind != *kind {
+                    return Err(MigrationError::PlanSchemaMismatch {
+                        field: field.clone(),
+                        reason: "plan step scalar kind disagrees with target schema",
+                    });
+                }
+                if !covered_targets.insert(target_field.name.as_str()) {
+                    return Err(MigrationError::PlanSchemaMismatch {
+                        field: field.clone(),
+                        reason: "plan produces duplicate target field",
+                    });
+                }
                 let val = record
                     .get(field)
                     .ok_or_else(|| MigrationError::MissingRequiredField(field.clone()))?;
@@ -339,8 +359,25 @@ pub fn apply_migration(
                 }
                 out.insert(field.clone(), val.clone());
             }
-            MigrationStep::Renamed { from, to, .. } => {
-                let target_field = target_map[to.as_str()];
+            MigrationStep::Renamed { from, to, kind } => {
+                let target_field = target_map.get(to.as_str()).copied().ok_or_else(|| {
+                    MigrationError::PlanSchemaMismatch {
+                        field: to.clone(),
+                        reason: "plan references field missing from target schema",
+                    }
+                })?;
+                if target_field.kind != *kind {
+                    return Err(MigrationError::PlanSchemaMismatch {
+                        field: to.clone(),
+                        reason: "plan step scalar kind disagrees with target schema",
+                    });
+                }
+                if !covered_targets.insert(target_field.name.as_str()) {
+                    return Err(MigrationError::PlanSchemaMismatch {
+                        field: to.clone(),
+                        reason: "plan produces duplicate target field",
+                    });
+                }
                 let val = record
                     .get(from)
                     .ok_or_else(|| MigrationError::MissingRequiredField(from.clone()))?;
@@ -350,9 +387,28 @@ pub fn apply_migration(
                 out.insert(to.clone(), val.clone());
             }
             MigrationStep::Added {
-                field, optional, ..
+                field,
+                kind,
+                optional,
             } => {
-                let target_field = target_map[field.as_str()];
+                let target_field = target_map.get(field.as_str()).copied().ok_or_else(|| {
+                    MigrationError::PlanSchemaMismatch {
+                        field: field.clone(),
+                        reason: "plan references field missing from target schema",
+                    }
+                })?;
+                if target_field.kind != *kind || target_field.optional != *optional {
+                    return Err(MigrationError::PlanSchemaMismatch {
+                        field: field.clone(),
+                        reason: "plan added field disagrees with target schema",
+                    });
+                }
+                if !covered_targets.insert(target_field.name.as_str()) {
+                    return Err(MigrationError::PlanSchemaMismatch {
+                        field: field.clone(),
+                        reason: "plan produces duplicate target field",
+                    });
+                }
                 if let Some(def_val) = defaults.get(field) {
                     if !def_val.matches_field(target_field) {
                         return Err(MigrationError::ValueTypeMismatch {
@@ -366,6 +422,15 @@ pub fn apply_migration(
                     return Err(MigrationError::MissingRequiredField(field.clone()));
                 }
             }
+        }
+    }
+
+    for &target_name in target_map.keys() {
+        if !covered_targets.contains(target_name) {
+            return Err(MigrationError::PlanSchemaMismatch {
+                field: target_name.to_string(),
+                reason: "target schema field omitted from plan",
+            });
         }
     }
 
