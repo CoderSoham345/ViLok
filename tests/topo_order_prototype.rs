@@ -133,4 +133,3 @@ fn enforces_node_arc_work_and_output_limits() {
     .unwrap();
     assert_eq!(graph.topological_order(), Err(Error::Limit));
 }
-
