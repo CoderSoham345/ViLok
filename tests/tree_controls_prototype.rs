@@ -15,11 +15,29 @@ fn spec(id: u64, parent: Option<u64>, label: &str, expanded: bool) -> NodeSpec {
 }
 
 #[test]
-fn rejects_duplicate_ids_and_cycles() {
+fn empty_tree_has_no_visible_nodes_or_focus() {
+    let mut tree = TreeControl::new(&[], TreeLimits::default()).unwrap();
+    assert!(tree.visible_order().unwrap().is_empty());
+    assert_eq!(tree.focused(), None);
+    assert_eq!(tree.selected(), None);
+    assert_eq!(tree.handle_key(TreeKey::ArrowDown).unwrap(), None);
+}
+
+#[test]
+fn rejects_duplicate_ids_missing_parent_and_cycles() {
     let dup = vec![spec(1, None, "a", true), spec(1, None, "b", true)];
     assert_eq!(
         TreeControl::new(&dup, TreeLimits::default()),
         Err(TreeError::DuplicateNodeId(NodeId(1)))
+    );
+
+    let missing_parent = vec![spec(2, Some(99), "orphan", true)];
+    assert_eq!(
+        TreeControl::new(&missing_parent, TreeLimits::default()),
+        Err(TreeError::MissingParent {
+            node: NodeId(2),
+            parent: NodeId(99),
+        })
     );
 
     let self_cycle = vec![spec(1, Some(1), "self", true)];
@@ -114,7 +132,7 @@ fn removing_selected_node_recovers_focus_deterministically() {
 }
 
 #[test]
-fn enforces_depth_size_and_work_limits() {
+fn enforces_depth_size_label_bytes_and_work_limits() {
     let specs = vec![
         spec(1, None, "n1", true),
         spec(2, Some(1), "n2", true),
@@ -129,6 +147,33 @@ fn enforces_depth_size_and_work_limits() {
             }
         ),
         Err(TreeError::NodeLimitExceeded { max_nodes: 2 })
+    );
+    assert_eq!(
+        TreeControl::new(
+            &specs,
+            TreeLimits {
+                max_label_bytes: 1,
+                ..TreeLimits::default()
+            }
+        ),
+        Err(TreeError::LabelTooLarge {
+            node: NodeId(1),
+            found_bytes: 2,
+            max_label_bytes: 1,
+        })
+    );
+    assert_eq!(
+        TreeControl::new(
+            &specs,
+            TreeLimits {
+                max_total_label_bytes: 5,
+                ..TreeLimits::default()
+            }
+        ),
+        Err(TreeError::TotalLabelBytesExceeded {
+            found_bytes: 6,
+            max_total_label_bytes: 5,
+        })
     );
     assert_eq!(
         TreeControl::new(

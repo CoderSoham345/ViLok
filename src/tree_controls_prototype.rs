@@ -5,15 +5,25 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const DEFAULT_MAX_NODES: usize = 1024;
 pub const DEFAULT_MAX_DEPTH: usize = 64;
 pub const DEFAULT_MAX_WORK: usize = 4096;
+/// Maximum UTF-8 byte length permitted for a single node label before copying into the tree.
+pub const DEFAULT_MAX_LABEL_BYTES: usize = 256;
+/// Maximum cumulative UTF-8 byte length permitted across all node labels in a tree.
+pub const DEFAULT_MAX_TOTAL_LABEL_BYTES: usize = 16_384;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeId(pub u64);
 
+/// Hard bounds enforced before storing node labels or traversing the tree.
+///
+/// `max_nodes` alone does not bound text storage, so `max_label_bytes` and
+/// `max_total_label_bytes` cap per-node and cumulative UTF-8 label bytes before cloning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeLimits {
     pub max_nodes: usize,
     pub max_depth: usize,
     pub max_work: usize,
+    pub max_label_bytes: usize,
+    pub max_total_label_bytes: usize,
 }
 
 impl Default for TreeLimits {
@@ -22,6 +32,8 @@ impl Default for TreeLimits {
             max_nodes: DEFAULT_MAX_NODES,
             max_depth: DEFAULT_MAX_DEPTH,
             max_work: DEFAULT_MAX_WORK,
+            max_label_bytes: DEFAULT_MAX_LABEL_BYTES,
+            max_total_label_bytes: DEFAULT_MAX_TOTAL_LABEL_BYTES,
         }
     }
 }
@@ -47,12 +59,31 @@ pub enum TreeKey {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TreeError {
     DuplicateNodeId(NodeId),
-    MissingParent { node: NodeId, parent: NodeId },
+    MissingParent {
+        node: NodeId,
+        parent: NodeId,
+    },
     CycleDetected(NodeId),
     UnknownNode(NodeId),
-    NodeLimitExceeded { max_nodes: usize },
-    DepthLimitExceeded { node: NodeId, max_depth: usize },
-    WorkLimitExceeded { max_work: usize },
+    NodeLimitExceeded {
+        max_nodes: usize,
+    },
+    LabelTooLarge {
+        node: NodeId,
+        found_bytes: usize,
+        max_label_bytes: usize,
+    },
+    TotalLabelBytesExceeded {
+        found_bytes: usize,
+        max_total_label_bytes: usize,
+    },
+    DepthLimitExceeded {
+        node: NodeId,
+        max_depth: usize,
+    },
+    WorkLimitExceeded {
+        max_work: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +112,7 @@ impl TreeControl {
         }
 
         let mut work = 0usize;
+        let mut total_label_bytes = 0usize;
         let mut nodes: BTreeMap<NodeId, TreeNode> = BTreeMap::new();
 
         for spec in specs {
@@ -88,6 +120,29 @@ impl TreeControl {
             if nodes.contains_key(&spec.id) {
                 return Err(TreeError::DuplicateNodeId(spec.id));
             }
+
+            // Bound label bytes BEFORE cloning text into the tree.
+            let label_bytes = spec.label.len();
+            if label_bytes > limits.max_label_bytes {
+                return Err(TreeError::LabelTooLarge {
+                    node: spec.id,
+                    found_bytes: label_bytes,
+                    max_label_bytes: limits.max_label_bytes,
+                });
+            }
+            total_label_bytes = total_label_bytes.checked_add(label_bytes).ok_or(
+                TreeError::TotalLabelBytesExceeded {
+                    found_bytes: usize::MAX,
+                    max_total_label_bytes: limits.max_total_label_bytes,
+                },
+            )?;
+            if total_label_bytes > limits.max_total_label_bytes {
+                return Err(TreeError::TotalLabelBytesExceeded {
+                    found_bytes: total_label_bytes,
+                    max_total_label_bytes: limits.max_total_label_bytes,
+                });
+            }
+
             nodes.insert(
                 spec.id,
                 TreeNode {
@@ -215,15 +270,20 @@ impl TreeControl {
 
         if !expanded {
             let visible = self.visible_order()?;
+            let fallback = if visible.contains(&id) {
+                Some(id)
+            } else {
+                visible.first().copied()
+            };
             if let Some(f) = self.focused
                 && !visible.contains(&f)
             {
-                self.focused = Some(id);
+                self.focused = fallback;
             }
             if let Some(s) = self.selected
                 && !visible.contains(&s)
             {
-                self.selected = Some(id);
+                self.selected = fallback;
             }
         }
         Ok(())
