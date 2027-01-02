@@ -3,7 +3,7 @@
 #[path = "../src/installment_schedule_prototype.rs"]
 mod installment_schedule_prototype;
 
-use installment_schedule_prototype::{build_schedule, Error, Limits};
+use installment_schedule_prototype::{Error, Limits, build_schedule};
 use vilok::decimal::Decimal;
 
 fn d(text: &str) -> Decimal {
@@ -44,7 +44,10 @@ fn positive_rate_schedule_reconciles_every_row_and_totals() {
     let mut sum_paid = Decimal::ZERO;
 
     for row in &schedule.rows {
-        assert_eq!(row.payment, row.interest.checked_add(row.principal).unwrap());
+        assert_eq!(
+            row.payment,
+            row.interest.checked_add(row.principal).unwrap()
+        );
         running = running.checked_sub(row.principal).unwrap();
         assert_eq!(row.remaining_balance, running);
         sum_interest = sum_interest.checked_add(row.interest).unwrap();
