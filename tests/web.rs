@@ -1442,9 +1442,16 @@ fn playground_mobile_pane_switcher_accessibility() {
     assert!(html.contains(
         "data-mobile-pane=\"resources\" aria-pressed=\"false\" aria-controls=\"paneResources\""
     ));
-    assert!(html.contains("id=\"paneEditor\""));
-    assert!(html.contains("id=\"paneOutput\""));
-    assert!(html.contains("id=\"paneResources\""));
+    assert_eq!(html.matches("id=\"paneEditor\"").count(), 1);
+    assert_eq!(html.matches("id=\"paneOutput\"").count(), 1);
+    assert_eq!(html.matches("id=\"paneResources\"").count(), 1);
+    assert!(!html.contains("feat/mobile-pane-a11y"));
+    assert!(
+        html.contains("<main class=\"workspace\" id=\"workspace\" data-mobile-pane=\"editor\">")
+    );
+    assert!(!html.contains(
+        "<main class=\"workspace\" id=\"workspace\" data-mobile-pane=\"editor\" aria-pressed="
+    ));
 
     // Runtime handler updates aria-pressed and restores focus off hidden panes.
     assert!(rs.contains("attr(&b, \"aria-pressed\""));
