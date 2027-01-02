@@ -3,7 +3,7 @@
 #[path = "../src/natural_sort_prototype.rs"]
 mod natural_sort_prototype;
 
-use natural_sort_prototype::{natural_sort, Error, Limits};
+use natural_sort_prototype::{Error, Limits, natural_sort};
 
 fn limits() -> Limits {
     Limits {

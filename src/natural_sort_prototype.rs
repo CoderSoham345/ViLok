@@ -30,7 +30,7 @@ enum Token<'a> {
     Text(char),
 }
 
-fn next_token(input: &str, pos: &mut usize, left: &mut usize) -> Result<Option<Token<'_>>> {
+fn next_token<'a>(input: &'a str, pos: &mut usize, left: &mut usize) -> Result<Option<Token<'a>>> {
     if *pos >= input.len() {
         return Ok(None);
     }
@@ -118,7 +118,8 @@ pub fn natural_sort<'a>(items: &[&'a str], limits: Limits) -> Result<Vec<&'a str
     let mut left = limits.work;
     let mut total_bytes = 0usize;
     let mut out = Vec::new();
-    out.try_reserve_exact(items.len()).map_err(|_| Error::Limit)?;
+    out.try_reserve_exact(items.len())
+        .map_err(|_| Error::Limit)?;
 
     for &item in items {
         tick(&mut left)?;
