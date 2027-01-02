@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFAULT_MAX_INPUT_ROWS: usize = 4096;
 pub const DEFAULT_MAX_OUTPUT_ROWS: usize = 16_384;
+pub const DEFAULT_MAX_OUTPUT_CELLS: usize = 65_536;
+pub const DEFAULT_MAX_OUTPUT_TEXT_BYTES: usize = 262_144;
 pub const DEFAULT_MAX_WORK_UNITS: usize = 65_536;
 
 /// Explicit scalar kinds with no implicit coercions.
@@ -28,6 +30,13 @@ impl CellValue {
             Self::Int(_) => ScalarKind::Int,
             Self::Text(_) => ScalarKind::Text,
             Self::Bool(_) => ScalarKind::Bool,
+        }
+    }
+
+    pub fn text_bytes(&self) -> usize {
+        match self {
+            Self::Text(s) => s.len(),
+            Self::Int(_) | Self::Bool(_) => 0,
         }
     }
 }
@@ -68,6 +77,8 @@ pub enum CollisionPolicy {
 pub struct JoinLimits {
     pub max_input_rows: usize,
     pub max_output_rows: usize,
+    pub max_output_cells: usize,
+    pub max_output_text_bytes: usize,
     pub max_work_units: usize,
 }
 
@@ -76,6 +87,8 @@ impl Default for JoinLimits {
         Self {
             max_input_rows: DEFAULT_MAX_INPUT_ROWS,
             max_output_rows: DEFAULT_MAX_OUTPUT_ROWS,
+            max_output_cells: DEFAULT_MAX_OUTPUT_CELLS,
+            max_output_text_bytes: DEFAULT_MAX_OUTPUT_TEXT_BYTES,
             max_work_units: DEFAULT_MAX_WORK_UNITS,
         }
     }
@@ -110,6 +123,8 @@ pub struct FullOuterJoinResult {
     pub schema: JoinOutputSchema,
     pub rows: Vec<JoinedRow>,
     pub projected_rows: usize,
+    pub projected_cells: usize,
+    pub projected_text_bytes: usize,
     pub work_units: usize,
 }
 
@@ -152,6 +167,14 @@ pub enum JoinError {
     OutputRowLimitExceeded {
         projected_rows: usize,
         max_output_rows: usize,
+    },
+    OutputCellLimitExceeded {
+        projected_cells: usize,
+        max_output_cells: usize,
+    },
+    OutputTextByteLimitExceeded {
+        projected_text_bytes: usize,
+        max_output_text_bytes: usize,
     },
     WorkLimitExceeded {
         max_work_units: usize,
@@ -222,6 +245,16 @@ fn validate_table(
     Ok((key_idx, key_kind))
 }
 
+fn row_text_bytes(row: &[CellValue]) -> Result<usize, JoinError> {
+    let mut total = 0usize;
+    for cell in row {
+        total = total
+            .checked_add(cell.text_bytes())
+            .ok_or(JoinError::OutputRowOverflow)?;
+    }
+    Ok(total)
+}
+
 fn tick_work(work: &mut usize, max_work: usize) -> Result<(), JoinError> {
     *work = work.checked_add(1).ok_or(JoinError::WorkLimitExceeded {
         max_work_units: max_work,
@@ -234,11 +267,53 @@ fn tick_work(work: &mut usize, max_work: usize) -> Result<(), JoinError> {
     Ok(())
 }
 
+fn account_output(
+    projected_rows: &mut usize,
+    projected_cells: &mut usize,
+    projected_text_bytes: &mut usize,
+    add_rows: usize,
+    add_cells: usize,
+    add_text_bytes: usize,
+    limits: &JoinLimits,
+) -> Result<(), JoinError> {
+    *projected_rows = projected_rows
+        .checked_add(add_rows)
+        .ok_or(JoinError::OutputRowOverflow)?;
+    if *projected_rows > limits.max_output_rows {
+        return Err(JoinError::OutputRowLimitExceeded {
+            projected_rows: *projected_rows,
+            max_output_rows: limits.max_output_rows,
+        });
+    }
+
+    *projected_cells = projected_cells
+        .checked_add(add_cells)
+        .ok_or(JoinError::OutputRowOverflow)?;
+    if *projected_cells > limits.max_output_cells {
+        return Err(JoinError::OutputCellLimitExceeded {
+            projected_cells: *projected_cells,
+            max_output_cells: limits.max_output_cells,
+        });
+    }
+
+    *projected_text_bytes = projected_text_bytes
+        .checked_add(add_text_bytes)
+        .ok_or(JoinError::OutputRowOverflow)?;
+    if *projected_text_bytes > limits.max_output_text_bytes {
+        return Err(JoinError::OutputTextByteLimitExceeded {
+            projected_text_bytes: *projected_text_bytes,
+            max_output_text_bytes: limits.max_output_text_bytes,
+        });
+    }
+
+    Ok(())
+}
+
 /// Executes a standalone full outer join over two immutable typed tables.
 ///
-/// Precomputes exact projected output size with checked arithmetic before allocating
-/// the result vector. Preserves left order for matched and left-only rows, then emits
-/// unmatched right rows in their original right order.
+/// Precomputes exact projected output rows, copied cells, and copied text bytes with
+/// checked arithmetic before allocating the result vector. Preserves left order for
+/// matched and left-only rows, then emits unmatched right rows in their original right order.
 pub fn full_outer_join(
     left: &Table,
     right: &Table,
@@ -275,53 +350,83 @@ pub fn full_outer_join(
 
     let mut work: usize = 0;
 
-    // Index right row positions by exact join key, preserving original right order.
-    let mut right_groups: BTreeMap<&CellValue, Vec<usize>> = BTreeMap::new();
+    // Precompute per-row text bytes and index right rows by exact join key.
+    let mut right_row_bytes = Vec::with_capacity(right.rows.len());
+    let mut right_groups: BTreeMap<&CellValue, (Vec<usize>, usize)> = BTreeMap::new();
     for (r_idx, row) in right.rows.iter().enumerate() {
         tick_work(&mut work, limits.max_work_units)?;
-        right_groups
+        let bytes = row_text_bytes(row)?;
+        right_row_bytes.push(bytes);
+        let entry = right_groups
             .entry(&row[right_key_idx])
-            .or_default()
-            .push(r_idx);
+            .or_insert_with(|| (Vec::new(), 0));
+        entry.0.push(r_idx);
+        entry.1 = entry
+            .1
+            .checked_add(bytes)
+            .ok_or(JoinError::OutputRowOverflow)?;
     }
 
-    // Precompute exact projected output row count before allocating output rows.
+    let left_width = left.columns.len();
+    let right_width = right.columns.len();
+    let matched_row_width = left_width
+        .checked_add(right_width)
+        .ok_or(JoinError::OutputRowOverflow)?;
+
+    // Precompute exact projected rows, copied cells, and copied text bytes before allocation.
     let mut projected_rows: usize = 0;
+    let mut projected_cells: usize = 0;
+    let mut projected_text_bytes: usize = 0;
     let mut matched_right_keys: BTreeSet<&CellValue> = BTreeSet::new();
-    for row in &left.rows {
+
+    for lrow in &left.rows {
         tick_work(&mut work, limits.max_work_units)?;
-        let key = &row[left_key_idx];
-        let add = match right_groups.get(key) {
-            Some(group) => {
-                matched_right_keys.insert(key);
-                group.len()
-            }
-            None => 1,
-        };
-        projected_rows = projected_rows
-            .checked_add(add)
-            .ok_or(JoinError::OutputRowOverflow)?;
-        if projected_rows > limits.max_output_rows {
-            return Err(JoinError::OutputRowLimitExceeded {
-                projected_rows,
-                max_output_rows: limits.max_output_rows,
-            });
+        let key = &lrow[left_key_idx];
+        let lbytes = row_text_bytes(lrow)?;
+        if let Some((group, rbytes_sum)) = right_groups.get(key) {
+            matched_right_keys.insert(key);
+            let add_rows = group.len();
+            let add_cells = add_rows
+                .checked_mul(matched_row_width)
+                .ok_or(JoinError::OutputRowOverflow)?;
+            let add_text_bytes = lbytes
+                .checked_mul(add_rows)
+                .and_then(|lb| lb.checked_add(*rbytes_sum))
+                .ok_or(JoinError::OutputRowOverflow)?;
+            account_output(
+                &mut projected_rows,
+                &mut projected_cells,
+                &mut projected_text_bytes,
+                add_rows,
+                add_cells,
+                add_text_bytes,
+                limits,
+            )?;
+        } else {
+            account_output(
+                &mut projected_rows,
+                &mut projected_cells,
+                &mut projected_text_bytes,
+                1,
+                left_width,
+                lbytes,
+                limits,
+            )?;
         }
     }
 
-    for (r_idx, row) in right.rows.iter().enumerate() {
+    for (r_idx, rrow) in right.rows.iter().enumerate() {
         tick_work(&mut work, limits.max_work_units)?;
-        let _ = r_idx;
-        if !matched_right_keys.contains(&row[right_key_idx]) {
-            projected_rows = projected_rows
-                .checked_add(1)
-                .ok_or(JoinError::OutputRowOverflow)?;
-            if projected_rows > limits.max_output_rows {
-                return Err(JoinError::OutputRowLimitExceeded {
-                    projected_rows,
-                    max_output_rows: limits.max_output_rows,
-                });
-            }
+        if !matched_right_keys.contains(&rrow[right_key_idx]) {
+            account_output(
+                &mut projected_rows,
+                &mut projected_cells,
+                &mut projected_text_bytes,
+                1,
+                right_width,
+                right_row_bytes[r_idx],
+                limits,
+            )?;
         }
     }
 
@@ -355,7 +460,7 @@ pub fn full_outer_join(
     // Emit matched and left-only rows in original left order (duplicate keys in right order).
     for lrow in &left.rows {
         let key = &lrow[left_key_idx];
-        if let Some(group) = right_groups.get(key) {
+        if let Some((group, _)) = right_groups.get(key) {
             for &r_idx in group {
                 tick_work(&mut work, limits.max_work_units)?;
                 out.push(JoinedRow {
@@ -396,6 +501,8 @@ pub fn full_outer_join(
         },
         rows: out,
         projected_rows,
+        projected_cells,
+        projected_text_bytes,
         work_units: work,
     })
 }

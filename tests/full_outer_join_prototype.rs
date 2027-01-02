@@ -48,6 +48,8 @@ fn handles_empty_left_empty_right_and_both_empty() {
     .unwrap();
     assert!(both.rows.is_empty());
     assert_eq!(both.projected_rows, 0);
+    assert_eq!(both.projected_cells, 0);
+    assert_eq!(both.projected_text_bytes, 0);
 
     let only_right = full_outer_join(
         &left_empty,
@@ -106,6 +108,8 @@ fn duplicate_groups_disjoint_keys_and_order_preservation() {
     // (L1a, R1a), (L1a, R1b), (L3, Missing), (L1b, R1a), (L1b, R1b), (Missing, R2)
     assert_eq!(res.projected_rows, 6);
     assert_eq!(res.rows.len(), 6);
+    assert!(res.projected_cells > 0);
+    assert!(res.projected_text_bytes > 0);
     assert!(res.work_units > 0);
     assert_eq!(res.rows[0].key, CellValue::Int(1));
     assert_eq!(res.rows[2].key, CellValue::Int(3));
@@ -232,5 +236,82 @@ fn enforces_pre_expansion_output_input_and_work_budgets() {
             },
         ),
         Err(JoinError::WorkLimitExceeded { max_work_units: 2 })
+    );
+}
+
+#[test]
+fn enforces_exact_output_cell_and_text_byte_boundaries() {
+    // 2 left rows x 2 right rows matching on id=1 -> 4 matched output rows.
+    // Matched row width = 2 (left) + 2 (right) = 4 cells -> 16 total copied cells.
+    // Text bytes per left row = 3 ("abc"); per right row = 2 ("xy").
+    // Total copied text bytes = 2 * (3 * 2 + (2 + 2)) = 20 bytes.
+    let left = Table {
+        columns: vec![col("id", ScalarKind::Int), col("ltxt", ScalarKind::Text)],
+        rows: vec![
+            vec![CellValue::Int(1), txt("abc")],
+            vec![CellValue::Int(1), txt("abc")],
+        ],
+    };
+    let right = Table {
+        columns: vec![col("id", ScalarKind::Int), col("rtxt", ScalarKind::Text)],
+        rows: vec![
+            vec![CellValue::Int(1), txt("xy")],
+            vec![CellValue::Int(1), txt("xy")],
+        ],
+    };
+
+    // Exact boundary succeeds.
+    let exact = full_outer_join(
+        &left,
+        &right,
+        "id",
+        CollisionPolicy::Reject,
+        &JoinLimits {
+            max_output_cells: 16,
+            max_output_text_bytes: 20,
+            ..JoinLimits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(exact.projected_rows, 4);
+    assert_eq!(exact.projected_cells, 16);
+    assert_eq!(exact.projected_text_bytes, 20);
+
+    // One cell below boundary fails before expansion.
+    assert_eq!(
+        full_outer_join(
+            &left,
+            &right,
+            "id",
+            CollisionPolicy::Reject,
+            &JoinLimits {
+                max_output_cells: 15,
+                max_output_text_bytes: 20,
+                ..JoinLimits::default()
+            },
+        ),
+        Err(JoinError::OutputCellLimitExceeded {
+            projected_cells: 16,
+            max_output_cells: 15,
+        })
+    );
+
+    // One text byte below boundary fails before expansion.
+    assert_eq!(
+        full_outer_join(
+            &left,
+            &right,
+            "id",
+            CollisionPolicy::Reject,
+            &JoinLimits {
+                max_output_cells: 16,
+                max_output_text_bytes: 19,
+                ..JoinLimits::default()
+            },
+        ),
+        Err(JoinError::OutputTextByteLimitExceeded {
+            projected_text_bytes: 20,
+            max_output_text_bytes: 19,
+        })
     );
 }
