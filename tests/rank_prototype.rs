@@ -64,8 +64,6 @@ fn ties_all_equal_and_negative_exact_decimals_preserve_input_order() {
     .unwrap();
     assert_eq!(res.partition_count, 1);
     assert!(res.comparisons > 0);
-    // Input indices stay 0, 1, 2, 3:
-    // Ordered values: -2.0 (idx 1 -> 1/1), -1.50 (idx 0 -> 2/2), -1.5 (idx 2 -> 2/2), 3.00 (idx 3 -> 4/3)
     assert_eq!(res.rows[0].input_index, 0);
     assert_eq!((res.rows[0].rank, res.rows[0].dense_rank), (2, 2));
     assert_eq!((res.rows[1].rank, res.rows[1].dense_rank), (1, 1));
@@ -138,7 +136,7 @@ fn rejects_missing_keys_kind_mismatches_and_limits() {
 
     let missing = vec![row(vec![("other", dec(1, 0))])];
     assert_eq!(
-        compute_ranks(&missing, &["k".to_string()], &[], &RankLimits::default(),),
+        compute_ranks(&missing, &["k".to_string()], &[], &RankLimits::default()),
         Err(RankError::MissingKey {
             row: 0,
             key: "k".to_string(),
@@ -196,6 +194,42 @@ fn rejects_missing_keys_kind_mismatches_and_limits() {
                 name: "k".to_string(),
                 direction: SortDirection::Asc,
             }],
+            &RankLimits {
+                max_comparisons: 1,
+                ..RankLimits::default()
+            },
+        ),
+        Err(RankError::WorkLimitExceeded { max_comparisons: 1 })
+    );
+}
+
+#[test]
+fn tie_detection_and_fallible_sort_share_comparison_budget() {
+    let rows = vec![row(vec![("k", dec(2, 0))]), row(vec![("k", dec(1, 0))])];
+    let order_keys = vec![OrderKey {
+        name: "k".to_string(),
+        direction: SortDirection::Asc,
+    }];
+
+    // 2 rows: 1 merge-sort comparison + 1 tie-detection comparison = 2 exact comparisons.
+    let exact = compute_ranks(
+        &rows,
+        &[],
+        &order_keys,
+        &RankLimits {
+            max_comparisons: 2,
+            ..RankLimits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(exact.comparisons, 2);
+
+    // Budget of 1 finishes the sort comparison but fails cleanly on tie detection.
+    assert_eq!(
+        compute_ranks(
+            &rows,
+            &[],
+            &order_keys,
             &RankLimits {
                 max_comparisons: 1,
                 ..RankLimits::default()

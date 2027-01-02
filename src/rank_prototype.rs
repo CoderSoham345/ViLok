@@ -182,6 +182,92 @@ fn canonical_partition_key(
     Ok(out)
 }
 
+fn charge_comparison(comparisons: &mut usize, max_comparisons: usize) -> Result<(), RankError> {
+    let next = comparisons
+        .checked_add(1)
+        .ok_or(RankError::WorkLimitExceeded { max_comparisons })?;
+    if next > max_comparisons {
+        return Err(RankError::WorkLimitExceeded { max_comparisons });
+    }
+    *comparisons = next;
+    Ok(())
+}
+
+fn compare_order_keys(
+    rows: &[InputRow],
+    ia: usize,
+    ib: usize,
+    order_keys: &[OrderKey],
+) -> Result<Ordering, RankError> {
+    for ok in order_keys {
+        let va = &rows[ia].values[&ok.name];
+        let vb = &rows[ib].values[&ok.name];
+        match va.cmp_same_kind(vb, &ok.name)? {
+            Ordering::Equal => continue,
+            ord => {
+                return Ok(match ok.direction {
+                    SortDirection::Asc => ord,
+                    SortDirection::Desc => ord.reverse(),
+                });
+            }
+        }
+    }
+    Ok(Ordering::Equal)
+}
+
+/// Deterministic, stable, fallible merge sort that terminates immediately on error
+/// instead of continuing with artificial `Ordering::Equal` results.
+fn merge_sort_indices(
+    indices: &mut [usize],
+    rows: &[InputRow],
+    order_keys: &[OrderKey],
+    comparisons: &mut usize,
+    max_comparisons: usize,
+) -> Result<(), RankError> {
+    let len = indices.len();
+    if len <= 1 {
+        return Ok(());
+    }
+    let mid = len / 2;
+    merge_sort_indices(
+        &mut indices[..mid],
+        rows,
+        order_keys,
+        comparisons,
+        max_comparisons,
+    )?;
+    merge_sort_indices(
+        &mut indices[mid..],
+        rows,
+        order_keys,
+        comparisons,
+        max_comparisons,
+    )?;
+
+    let mut merged = Vec::with_capacity(len);
+    let (mut i, mut j) = (0usize, mid);
+    while i < mid && j < len {
+        charge_comparison(comparisons, max_comparisons)?;
+        let ia = indices[i];
+        let ib = indices[j];
+        let ord = match compare_order_keys(rows, ia, ib, order_keys)? {
+            Ordering::Equal => ia.cmp(&ib),
+            non_eq => non_eq,
+        };
+        if ord != Ordering::Greater {
+            merged.push(ia);
+            i += 1;
+        } else {
+            merged.push(ib);
+            j += 1;
+        }
+    }
+    merged.extend_from_slice(&indices[i..mid]);
+    merged.extend_from_slice(&indices[j..len]);
+    indices.copy_from_slice(&merged);
+    Ok(())
+}
+
 /// Computes pure partitioned `rank` and `dense_rank` over explicitly named partition
 /// and ordering keys while preserving original input row order.
 pub fn compute_ranks(
@@ -255,43 +341,13 @@ pub fn compute_ranks(
     let mut comparisons: usize = 0;
 
     for indices in partitions.values_mut() {
-        let mut sort_err: Option<RankError> = None;
-        indices.sort_by(|&ia, &ib| {
-            if sort_err.is_some() {
-                return Ordering::Equal;
-            }
-            comparisons = match comparisons.checked_add(1) {
-                Some(c) if c <= limits.max_comparisons => c,
-                _ => {
-                    sort_err = Some(RankError::WorkLimitExceeded {
-                        max_comparisons: limits.max_comparisons,
-                    });
-                    return Ordering::Equal;
-                }
-            };
-            for ok in order_keys {
-                let va = &rows[ia].values[&ok.name];
-                let vb = &rows[ib].values[&ok.name];
-                match va.cmp_same_kind(vb, &ok.name) {
-                    Ok(Ordering::Equal) => continue,
-                    Ok(ord) => {
-                        return match ok.direction {
-                            SortDirection::Asc => ord,
-                            SortDirection::Desc => ord.reverse(),
-                        };
-                    }
-                    Err(err) => {
-                        sort_err = Some(err);
-                        return Ordering::Equal;
-                    }
-                }
-            }
-            // Deterministic tie-breaker: original input row index.
-            ia.cmp(&ib)
-        });
-        if let Some(err) = sort_err {
-            return Err(err);
-        }
+        merge_sort_indices(
+            indices,
+            rows,
+            order_keys,
+            &mut comparisons,
+            limits.max_comparisons,
+        )?;
 
         let mut prev_idx: Option<usize> = None;
         let mut current_rank = 0usize;
@@ -300,16 +356,8 @@ pub fn compute_ranks(
             let is_tie = match prev_idx {
                 None => false,
                 Some(p) => {
-                    let mut all_equal = true;
-                    for ok in order_keys {
-                        let va = &rows[p].values[&ok.name];
-                        let vb = &rows[idx].values[&ok.name];
-                        if va.cmp_same_kind(vb, &ok.name)? != Ordering::Equal {
-                            all_equal = false;
-                            break;
-                        }
-                    }
-                    all_equal
+                    charge_comparison(&mut comparisons, limits.max_comparisons)?;
+                    compare_order_keys(rows, p, idx, order_keys)? == Ordering::Equal
                 }
             };
 
